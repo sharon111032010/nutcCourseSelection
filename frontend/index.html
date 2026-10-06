@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NUTC 智慧選課助手</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/schedule.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-row">
+      <h1>NUTC 智慧選課助手</h1>
+      <select id="semester-select" class="semester-select" aria-label="學期"></select>
+      <input
+        type="search"
+        id="keyword-input"
+        class="keyword-input"
+        placeholder="搜尋課程名稱、教師、課程代碼…"
+        autocomplete="off"
+      />
+      <div class="status-row" id="status-row">
+        <span class="status-chip" id="status-chip">載入中…</span>
+        <button type="button" id="refresh-btn" class="btn-ghost">重新整理</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-layout">
+    <aside class="filters-panel">
+      <section class="filter-group">
+        <h2>星期</h2>
+        <div class="pill-group" id="day-filter"></div>
+      </section>
+
+      <section class="filter-group">
+        <h2>節次</h2>
+        <div class="period-mode">
+          <label><input type="radio" name="period-mode" value="exact" checked /> 完整符合</label>
+          <label><input type="radio" name="period-mode" value="overlap" /> 有碰到即可</label>
+        </div>
+        <div class="period-grid" id="period-filter"></div>
+      </section>
+
+      <section class="filter-group">
+        <h2>修別</h2>
+        <div class="pill-group" id="type-filter"></div>
+      </section>
+
+      <section class="filter-group">
+        <h2>博雅通識領域</h2>
+        <div class="pill-group" id="ge-filter"></div>
+      </section>
+
+      <section class="filter-group">
+        <h2>學制</h2>
+        <div class="pill-group" id="program-track-filter"></div>
+      </section>
+
+      <section class="filter-group">
+        <h2>年級</h2>
+        <div class="pill-group" id="program-grade-filter"></div>
+        <p class="hint">依班級名稱自動判斷，通識/體育/語言等跨學制選修課不計入</p>
+      </section>
+
+      <section class="filter-group">
+        <h2>開課班級</h2>
+        <div class="dropdown-select" id="class-filter-dropdown">
+          <button type="button" class="dropdown-toggle" id="class-filter-toggle" aria-haspopup="listbox" aria-expanded="false">
+            <span id="class-filter-label">全部班級</span>
+            <span class="dropdown-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="dropdown-panel" id="class-filter-panel" hidden>
+            <input type="search" class="dropdown-search" id="class-filter-search" placeholder="搜尋班級…" autocomplete="off" />
+            <div class="dropdown-options" id="class-filter-options" role="listbox" aria-multiselectable="true"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="filter-group">
+        <label class="checkbox-line">
+          <input type="checkbox" id="open-dept-filter" />
+          只看開放外系
+        </label>
+      </section>
+
+      <button type="button" id="clear-filters-btn" class="btn-ghost btn-block">清除所有篩選</button>
+    </aside>
+
+    <section class="results-panel">
+      <div class="results-head">
+        <span id="results-count">—</span>
+        <div class="view-tabs">
+          <button type="button" class="view-tab is-active" data-view="all">搜尋結果</button>
+          <button type="button" class="view-tab" data-view="favorites">我的收藏</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>修別</th>
+              <th>課程</th>
+              <th>時間 / 教室</th>
+              <th>學分</th>
+              <th>教師</th>
+              <th>選課/限額</th>
+              <th>標籤</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="course-table-body"></tbody>
+        </table>
+      </div>
+      <p class="empty-state" id="empty-state" hidden></p>
+    </section>
+
+    <section class="schedule-panel">
+      <h2>我的課表</h2>
+      <div class="stats-row" id="stats-row"></div>
+      <div id="schedule-container"></div>
+    </section>
+  </main>
+
+  <dialog id="conflict-dialog">
+    <form method="dialog" id="conflict-form">
+      <h3>⚠ 課程時間衝突</h3>
+      <div id="conflict-body"></div>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn-ghost">取消</button>
+        <button type="submit" value="add" class="btn-primary">仍然加入</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

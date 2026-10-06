@@ -1,0 +1,118 @@
+/* 我的課表格子樣式，跟課程清單表格分開維護。 */
+
+.schedule-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  table-layout: fixed;
+}
+
+.schedule-grid th.corner { width: 30px; background: var(--surface-2); }
+
+.schedule-grid thead th {
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 6px 2px;
+  text-align: center;
+  border: 1px solid var(--border);
+}
+
+.schedule-grid .period-label {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  font-weight: 600;
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  width: 24px;
+}
+
+.schedule-grid .schedule-cell {
+  border: 1px solid var(--border);
+  height: 30px;
+  padding: 2px 4px;
+  vertical-align: top;
+}
+
+.schedule-grid .schedule-cell.is-filled {
+  background: var(--accent-tint);
+}
+
+.schedule-grid .schedule-cell.has-conflict {
+  background: var(--danger-tint);
+}
+
+.cell-entry {
+  position: relative;
+  padding-right: 14px;
+}
+
+.cell-entry + .cell-entry {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.15);
+}
+
+.cell-name {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.cell-room {
+  display: block;
+  font-size: 10px;
+  color: var(--ink-muted);
+  font-family: var(--mono);
+}
+
+.cell-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  line-height: 14px;
+  text-align: center;
+  font-size: 11px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  border-radius: 4px;
+  padding: 0;
+}
+
+.cell-remove:hover { background: var(--danger-tint); color: var(--danger); }
+
+.unscheduled-list {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.unscheduled-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin: 0 0 6px;
+}
+
+.unscheduled-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+.unscheduled-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  background: var(--surface-2);
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+
+.unscheduled-list .cell-remove { position: static; width: 16px; height: 16px; }
