@@ -1,9 +1,10 @@
 """Flask API for the NUTC course planner.
 
-Course data lives entirely in memory (backend/services/course_service.py)
-and is populated by crawling the live public course site — nothing is
-written to disk. The cache starts refreshing as soon as the server
-starts; GET /api/courses returns whatever is cached right now plus a
+Course data is crawled from the live public course site and cached in
+memory for serving (backend/services/course_service.py), with every
+successful crawl also persisted to a SQLite snapshot (backend/db.py) so
+a restart can serve last-known-good data immediately instead of
+recrawling. GET /api/courses returns whatever is cached right now plus a
 status flag so the frontend can show a loading state.
 """
 
@@ -85,5 +86,5 @@ def post_semester():
 
 if __name__ == "__main__":
     # 5000 在 macOS 上常被系統的 AirPlay 接收器佔用，改用 5050 避開。
-    course_service.refresh_async()
+    course_service.startup()
     app.run(host="127.0.0.1", port=5050, debug=False, threaded=True)

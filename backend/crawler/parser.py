@@ -17,14 +17,15 @@ logger = logging.getLogger(__name__)
 _CCID_RE = re.compile(r"course_detail\((\d+)\)")
 
 
-def parse_clsno_js(js_text, sem):
+def parse_clsno_js(js_text, sem, clsno_prefix):
     """Extracts the [(clsno, class_name), ...] list for one semester from
-    the g_Clsno JS data file served alongside the search form.
+    the g_Clsno JS data file served alongside the search form. clsno_prefix
+    selects the 學制 (division) array — "D1" for 日間部, "D2" for 夜校／進修部.
 
     Raises ValueError if the semester key or array can't be found, since
     without a class list the crawl can't proceed at all.
     """
-    key = f"g_Clsno['D1_{sem}']"
+    key = f"g_Clsno['{clsno_prefix}_{sem}']"
     start = js_text.find(key)
     if start == -1:
         raise ValueError(f"semester {sem} not found in clsno list data")

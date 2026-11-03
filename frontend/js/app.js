@@ -295,6 +295,7 @@ function timeCellHtml(course) {
 
 function tagsHtml(course) {
   const tags = [];
+  if (course.division === "night") tags.push('<span class="tag tag-plain">夜校</span>');
   if (course.open_for_other_departments) tags.push('<span class="tag tag-open">開放外系</span>');
   if (course.category) {
     const cls = {
@@ -392,12 +393,20 @@ function renderResults() {
       return;
     }
   } else {
+    // 「搜尋結果」只看日間部，「夜校課程」只看夜校／進修部——兩份清單完全
+    // 分開顯示，不會混在一起，日夜課程各自套用同一套篩選條件（關鍵字、
+    // 星期、節次...）。
+    const source =
+      state.view === "night"
+        ? state.allCourses.filter((c) => c.division === "night")
+        : state.allCourses.filter((c) => c.division !== "night");
+
     if (!hasAnyFilterActive()) {
       el.resultsCount.textContent = "";
-      showEmpty(`目前共有 ${state.allCourses.length.toLocaleString()} 門課程，請先搜尋或套用篩選條件再顯示列表。`);
+      showEmpty(`目前共有 ${source.length.toLocaleString()} 門課程，請先搜尋或套用篩選條件再顯示列表。`);
       return;
     }
-    visible = applyFilters(state.allCourses, state.filters);
+    visible = applyFilters(source, state.filters);
     el.resultsCount.textContent = `找到 ${visible.length.toLocaleString()} 門課`;
     if (visible.length === 0) {
       showEmpty("沒有符合條件的課程，試試放寬篩選條件。");

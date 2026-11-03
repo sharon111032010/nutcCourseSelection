@@ -27,8 +27,9 @@ class CrawlerError(Exception):
 
 
 class NutcCrawler:
-    def __init__(self, sem=config.SEMESTER, delay=config.REQUEST_DELAY_SECONDS):
+    def __init__(self, sem=config.SEMESTER, division="day", delay=config.REQUEST_DELAY_SECONDS):
         self.sem = sem
+        self.division = division
         self.delay = delay
         self.session = requests.Session()
         self.session.headers.update(
@@ -74,16 +75,18 @@ class NutcCrawler:
         return parse_semester_options(html)
 
     def fetch_class_list(self):
-        """Returns [(clsno, class_name), ...] for self.sem, scraped from
-        the same JS data file that drives the search form's dropdown."""
+        """Returns [(clsno, class_name), ...] for self.sem and self.division,
+        scraped from the same JS data file that drives the search form's
+        dropdown."""
         js_text = self._get(config.clsno_list_url())
-        return parse_clsno_js(js_text, self.sem)
+        clsno_prefix = config.DIVISIONS[self.division]["clsno_prefix"]
+        return parse_clsno_js(js_text, self.sem, clsno_prefix)
 
     def fetch_class_courses(self, clsno):
         """Fetches and parses every page of the course table for a single
         class, following &_p=N links (results are paginated at 20
         rows/page) until there's no 下一頁 link left."""
-        base_url = config.course_list_url(self.sem, clsno=clsno)
+        base_url = config.course_list_url(self.sem, clsno=clsno, division=self.division)
         rows = []
         page = 1
         while True:

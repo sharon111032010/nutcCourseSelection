@@ -254,7 +254,7 @@ def parse_open_for_other_departments(raw):
     return None
 
 
-def clean_course(raw_row, sem):
+def clean_course(raw_row, sem, division):
     """Converts one raw parser row into the final standardized course
     dict, keeping the original raw strings alongside the parsed time so
     a future markup change is easy to diagnose and backfill."""
@@ -291,6 +291,7 @@ def clean_course(raw_row, sem):
             raw_row["open_for_other_departments_raw"]
         ),
         "ccid": ccid,
+        "division": division,
         "source_url": config.course_detail_url(sem, ccid) if ccid else None,
         "raw": {
             "time": raw_row["time_raw"],
