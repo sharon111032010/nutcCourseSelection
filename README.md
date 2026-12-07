@@ -28,7 +28,7 @@
 
 ## 資料庫設計
 
-2026-10 新加入：課程快取改用 SQLite 持久化（`backend/db.py`，`CourseStore` 類別），檔案位於 `data/courses.db`。
+2026-10 新加入：課程快取改用 SQLite 持久化（`backend/db.py`，`CourseStore` 類別），檔案位於 `data/courses.db`，不進版控（`.gitignore` 挡掉整個 `data/`）。
 
 | 資料表 | 用途 | 覆蓋策略 |
 | --- | --- | --- |
