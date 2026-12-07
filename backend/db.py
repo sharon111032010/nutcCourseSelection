@@ -28,7 +28,7 @@ DB_PATH = os.path.join(config.DATA_DIR, "courses.db")
 
 class CourseStore:
     def __init__(self, db_path=None):
-        self.db_path = db_path or DB_PATH
+        self.db_path = DB_PATH if db_path is None else db_path
 
     def _connect(self):
         os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)

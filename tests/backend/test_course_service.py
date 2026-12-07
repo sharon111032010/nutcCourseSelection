@@ -3,6 +3,7 @@
 import threading
 import time
 
+from backend.services import course_service as course_service_module
 from backend.services.course_service import CourseCacheService
 from tests.backend.helpers import make_raw_row
 
@@ -77,8 +78,8 @@ class TestStartup:
         snapshot = {
             "courses": [{"course_id": "C1", "parsed": {"parse_error": False}}],
             "count": 1,
-            "duplicate_skipped": 0,
-            "parse_error_count": 0,
+            "duplicate_skipped": 5,
+            "parse_error_count": 2,
             "updated_at": "2026-12-01T10:00:00+08:00",
         }
 
@@ -91,6 +92,10 @@ class TestStartup:
         state = service.get_state()
         assert state["status"] == "ready"
         assert state["courses"] == snapshot["courses"]
+        # 快照的統計欄位也要整組還原（靠 **snapshot 展開），不能只還原 courses
+        assert state["count"] == 1
+        assert state["duplicate_skipped"] == 5
+        assert state["parse_error_count"] == 2
         assert state["updated_at"] == snapshot["updated_at"]
 
     def test_crawls_when_store_empty(self):
@@ -180,6 +185,69 @@ class TestFailureHandling:
         ids = sorted(c["course_id"] for c in state["courses"])
         assert ids == ["DUP", "day-unique", "night-unique"]
         assert state["duplicate_skipped"] == 1
+
+
+class TestParseErrorCounting:
+    def test_parse_error_counted_once_and_duplicates_not_counted(self):
+        # 時間寫法無法解析的課（parse_error）要被計數；被去重跳過的重複列
+        # （night 的 BAD）在計數前就 continue，即使也是 parse_error 也不計入——
+        # 這條「去重與計數的交互」就是本測試要鎖住的行為。
+        bad_row = make_raw_row(course_id="BAD", time_raw="星期一中午時間 (0000)")
+
+        def crawler_for(division):
+            return FakeCrawler(rows=[bad_row, make_raw_row(course_id="GOOD")])
+
+        service = make_service(crawler_for=crawler_for)
+        service.refresh_async()
+        state = wait_for_status(service, {"ready"})
+
+        assert state["parse_error_count"] == 1  # 只有 day 的 BAD 被計入
+        assert state["duplicate_skipped"] == 2  # night 的 BAD、GOOD 都是重複列，被去重跳過
+        assert state["count"] == 2  # BAD 有 parse_error 但仍留在清單裡
+        assert service._store.saved[0]["parse_error_count"] == 1
+
+
+class TestModuleWrappers:
+    """app.py 完全依賴模組底部的包裝函式，這裡驗證它們確實委派到
+    預設 instance，且簽名與 app.py 的呼叫方式一致。"""
+
+    def test_wrappers_delegate_to_default_service(self, monkeypatch):
+        class StubService:
+            def __init__(self):
+                self.calls = []
+
+            def get_state(self):
+                self.calls.append("get_state")
+                return {"status": "ready"}
+
+            def get_semester_options(self):
+                self.calls.append("get_semester_options")
+                return [{"value": "1151", "label": "115(上)"}]
+
+            def refresh_async(self, sem=None):
+                self.calls.append(("refresh_async", sem))
+                return sem != "1152"
+
+            def startup(self):
+                self.calls.append("startup")
+
+        stub = StubService()
+        monkeypatch.setattr(course_service_module, "_default_service", stub)
+
+        # 以下呼叫方式與 backend/app.py 的實際用法一致
+        assert course_service_module.get_state() == {"status": "ready"}
+        assert course_service_module.get_semester_options() == [{"value": "1151", "label": "115(上)"}]
+        assert course_service_module.refresh_async() is True
+        assert course_service_module.refresh_async(sem="1152") is False
+        course_service_module.startup()
+
+        assert stub.calls == [
+            "get_state",
+            "get_semester_options",
+            ("refresh_async", None),
+            ("refresh_async", "1152"),
+            "startup",
+        ]
 
 
 class TestSemesterOptions:
