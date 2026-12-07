@@ -1,6 +1,6 @@
 // 課表邏輯：衝堂判斷、學分統計、課表格子渲染。跟課程卡片渲染完全分開。
 
-const DAY_LABELS = { 1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日" };
+import { DAY_LABELS, escapeHtml } from "./utils.js";
 
 function sessionsOverlap(a, b) {
   if (a.day !== b.day) return false;
@@ -40,16 +40,6 @@ export function computeStats(scheduleCourses) {
     else electiveCredits += cr;
   }
   return { count: scheduleCourses.length, credits, requiredCredits, electiveCredits };
-}
-
-function escapeHtml(str) {
-  return String(str ?? "").replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[ch]));
 }
 
 // 把每門課的每個節次展開成格子資料。刻意不用 rowspan 合併連續節次——

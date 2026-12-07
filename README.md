@@ -28,7 +28,7 @@
 
 ## 資料庫設計
 
-2026-10 新加入：課程快取改用 SQLite 持久化（`backend/db.py`），檔案位於 `backend/data/courses.db`，不進版控。
+2026-10 新加入：課程快取改用 SQLite 持久化（`backend/db.py`，`CourseStore` 類別），檔案位於 `data/courses.db`。
 
 | 資料表 | 用途 | 覆蓋策略 |
 | --- | --- | --- |
@@ -62,13 +62,32 @@ python3 -m backend.app > server.log 2>&1 &
 
 驗證資料庫是否正常運作：
 
-- 第一次執行會建立 `backend/data/courses.db`，可用 `sqlite3 backend/data/courses.db ".tables"` 確認 `courses` 與 `crawl_runs` 兩張表都存在。
+- 第一次執行會建立 `data/courses.db`，可用 `sqlite3 data/courses.db ".tables"` 確認 `courses` 與 `crawl_runs` 兩張表都存在。
 - 重啟伺服器後呼叫 `curl localhost:5050/api/status`，應該馬上拿到上次的快取結果（`updated_at` 不會變），不用等重新爬取。
 
 ### 常見問題
 
 - **啟動時出現 `Address already in use` / port 5050 is in use**：已經有舊的伺服器程序在跑。用 `lsof -nP -iTCP:5050 -sTCP:LISTEN` 找出佔用的 PID，確認是本專案的舊程序後再 `kill <PID>`，接著重新啟動。別忘了用新版程式碼啟動的伺服器才會套用最新的程式修改。
 - **確認目前是哪個版本的程式碼在跑**：`ps -p <PID> -o lstart,command` 可以看程序的啟動時間，和 `git status` / `git log` 對照，確認是不是舊程序還沒重啟。
+
+## 測試
+
+開發相依套件集中在 `requirements-dev.txt`（含 pytest），後端測試不會連學校網站、也不會動到 `data/courses.db`（用假爬蟲與暫態資料庫）：
+
+```bash
+uv venv .venv
+uv pip install -r requirements-dev.txt
+.venv/bin/python -m pytest                 # 後端：解析器、cleaner、SQLite 存讀、快取服務
+node --test tests/frontend/*.test.js       # 前端純邏輯：篩選、衝堂、課程列渲染
+```
+
+## 程式碼結構
+
+- `backend/app.py`：Flask 路由，只負責把 HTTP 請求轉給 `course_service`。
+- `backend/services/course_service.py`：`CourseCacheService` 類別——記憶體快取、背景刷新、從資料庫還原；建構子可注入資料庫與爬蟲工廠（測試用），模組底部的同名函式是預設 instance 的薄包裝。
+- `backend/db.py`：`CourseStore` 類別，SQLite 快照與爬取歷史。
+- `backend/crawler/`：`crawler.py`（HTTP＋節流）→ `parser.py`（HTML→原始欄位）→ `cleaner.py`（原始欄位→標準化資料），分層讓網站改版時只需改其中一層。
+- `frontend/js/`：`api.js`（fetch 入口）、`utils.js`（共用小工具）、`courseView.js`（課程列 HTML）、`filter.js`（篩選邏輯）、`schedule.js`（課表／衝堂）、`storage.js`（localStorage）、`app.js`（狀態與事件接線）。
 
 ## 已知限制與設計取捨
 

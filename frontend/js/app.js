@@ -12,9 +12,9 @@ import {
 } from "./filter.js";
 import { findConflicts, computeStats, renderSchedule } from "./schedule.js";
 import { getScheduleIds, saveScheduleIds, getFavoriteIds, saveFavoriteIds, getFilters, saveFilters } from "./storage.js";
+import { DAY_LABELS, GRADE_LABELS, escapeHtml } from "./utils.js";
+import { courseRowHtml } from "./courseView.js";
 
-const DAY_LABELS = { 1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六", 7: "日" };
-const GRADE_LABELS = { 1: "一", 2: "二", 3: "三", 4: "四", 5: "五", 6: "六" };
 const RESULT_LIMIT = 300;
 
 const state = {
@@ -54,16 +54,6 @@ const el = {
   conflictDialog: document.getElementById("conflict-dialog"),
   conflictBody: document.getElementById("conflict-body"),
 };
-
-function escapeHtml(str) {
-  return String(str ?? "").replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[ch]));
-}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -271,88 +261,6 @@ function onFiltersChanged() {
 
 // ---------- 課程清單渲染 ----------
 
-function periodsLabel(periods) {
-  if (!periods || periods.length === 0) return "";
-  if (periods.length === 1) return `第${periods[0]}節`;
-  const contiguous = periods.every((p, i) => i === 0 || p === periods[i - 1] + 1);
-  return contiguous ? `第${periods[0]}–${periods[periods.length - 1]}節` : `第${periods.join("、")}節`;
-}
-
-function timeCellHtml(course) {
-  const parsed = course.parsed || {};
-  if (parsed.no_schedule) return '<span class="time-empty">機動排課</span>';
-  const sessions = parsed.sessions || [];
-  if (sessions.length === 0) return `<span class="time-empty">${escapeHtml(course.raw?.time || "時間未知")}</span>`;
-  return sessions
-    .map(
-      (s) =>
-        `<div class="time-line"><span class="t-day">${DAY_LABELS[s.day] || "?"}</span>` +
-        `<span class="t-period">${escapeHtml(periodsLabel(s.periods))}</span>` +
-        `<span class="t-room">${escapeHtml(s.classroom || "—")}</span></div>`
-    )
-    .join("");
-}
-
-function tagsHtml(course) {
-  const tags = [];
-  if (course.division === "night") tags.push('<span class="tag tag-plain">夜校</span>');
-  if (course.open_for_other_departments) tags.push('<span class="tag tag-open">開放外系</span>');
-  if (course.category) {
-    const cls = {
-      人文領域: "domain-humanities",
-      社會科學領域: "domain-social",
-      自然科學領域: "domain-science",
-      藝術領域: "domain-arts",
-      生活應用領域: "domain-life",
-    }[course.category] || "domain-social";
-    tags.push(`<span class="tag ${cls}"><i class="dot"></i>${escapeHtml(course.category.replace("領域", ""))}</span>`);
-  }
-  if (course.pe_activity) tags.push(`<span class="tag tag-plain">${escapeHtml(course.pe_activity)}</span>`);
-  if (course.merged_note) tags.push(`<span class="tag">${escapeHtml(course.merged_note)}</span>`);
-  if (course.year_long) tags.push('<span class="tag">學年</span>');
-  if (course.english_taught) tags.push('<span class="tag">全英語</span>');
-  if (course.remark) tags.push(`<span class="tag tag-warn">${escapeHtml(course.remark)}</span>`);
-  return tags.join("") || "—";
-}
-
-function courseRowHtml(course) {
-  const inSchedule = state.scheduleIds.has(course.course_id);
-  const isFavorite = state.favoriteIds.has(course.course_id);
-  const typeCls = course.type === "必" ? "type-required" : "type-elective";
-  const group = course.group && course.group !== "---" ? ` · 組${escapeHtml(course.group)}` : "";
-  let cap = "—";
-  if (course.students != null && course.capacity_max) cap = `${course.students}/${course.capacity_max}`;
-  else if (course.students != null) cap = `${course.students}`;
-
-  const track = course.program?.track;
-  const grade = course.program?.grade;
-  const programBadge = track
-    ? ` · <span class="program-badge">${escapeHtml(track)}${grade ? GRADE_LABELS[grade] + "年級" : ""}</span>`
-    : "";
-
-  return `
-    <tr class="row${course.parsed?.no_schedule ? " is-unscheduled" : ""}" data-course-id="${escapeHtml(course.course_id)}">
-      <td><span class="type-badge ${typeCls}">${escapeHtml(course.type)}</span></td>
-      <td>
-        <div class="name-main">${escapeHtml(course.course_name)}</div>
-        <div class="name-sub">${escapeHtml(course.course_id)} · ${escapeHtml(course.class_name)}${group}${programBadge}</div>
-      </td>
-      <td class="col-time">${timeCellHtml(course)}</td>
-      <td class="col-credits">${course.credits}</td>
-      <td class="col-teacher">${escapeHtml(course.teacher)}</td>
-      <td class="col-cap">${cap}</td>
-      <td class="col-tags">${tagsHtml(course)}</td>
-      <td class="col-actions">
-        <button type="button" class="btn-small${inSchedule ? " is-added" : ""}" data-action="toggle-schedule" data-id="${escapeHtml(course.course_id)}">
-          ${inSchedule ? "✓ 已加入" : "加入課表"}
-        </button>
-        <button type="button" class="btn-small${isFavorite ? " is-fav" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(course.course_id)}">
-          ${isFavorite ? "★" : "☆"}
-        </button>
-      </td>
-    </tr>`;
-}
-
 function showEmpty(message) {
   el.tableBody.innerHTML = "";
   el.emptyState.hidden = false;
@@ -417,7 +325,9 @@ function renderResults() {
   el.emptyState.hidden = true;
   const truncated = visible.length > RESULT_LIMIT;
   const rows = truncated ? visible.slice(0, RESULT_LIMIT) : visible;
-  el.tableBody.innerHTML = rows.map(courseRowHtml).join("");
+  el.tableBody.innerHTML = rows
+    .map((c) => courseRowHtml(c, state.scheduleIds.has(c.course_id), state.favoriteIds.has(c.course_id)))
+    .join("");
   if (truncated) {
     el.resultsCount.textContent += `（僅顯示前 ${RESULT_LIMIT} 筆，請縮小篩選範圍看到其餘課程）`;
   }
