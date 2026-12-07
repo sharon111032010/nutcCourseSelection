@@ -50,14 +50,16 @@
 
 ## 本機執行方式
 
-1. 安裝套件：`pip install -r requirements.txt`
-2. 在專案根目錄執行：`python -m backend.app`
+專案依賴由 `pyproject.toml` 定義、`uv.lock` 鎖定版本，用 [uv](https://docs.astral.sh/uv/) 管理：
+
+1. 建立環境並安裝套件（含 dev 依賴）：`uv sync`
+2. 在專案根目錄執行：`uv run python -m backend.app`
 3. 開瀏覽器訪問 `http://127.0.0.1:5050`
 
 伺服器預設在前景執行（`Ctrl+C` 結束）。若要背景執行：
 
 ```bash
-python3 -m backend.app > server.log 2>&1 &
+uv run python -m backend.app > server.log 2>&1 &
 ```
 
 驗證資料庫是否正常運作：
@@ -72,12 +74,11 @@ python3 -m backend.app > server.log 2>&1 &
 
 ## 測試
 
-開發相依套件集中在 `requirements-dev.txt`（含 pytest），後端測試不會連學校網站、也不會動到 `data/courses.db`（用假爬蟲與暫態資料庫）：
+開發相依（pytest）宣告在 `pyproject.toml` 的 `[dependency-groups].dev`，`uv sync` 預設會一併安裝。後端測試不會連學校網站、也不會動到 `data/courses.db`（用假爬蟲與暫態資料庫）：
 
 ```bash
-uv venv .venv
-uv pip install -r requirements-dev.txt
-.venv/bin/python -m pytest                 # 後端：解析器、cleaner、SQLite 存讀、快取服務
+uv sync                                    # 建立 .venv 並安裝依賴（含 dev）
+uv run pytest                              # 後端：解析器、cleaner、SQLite 存讀、快取服務
 node --test tests/frontend/*.test.js       # 前端純邏輯：篩選、衝堂、課程列渲染
 ```
 

@@ -1,0 +1,15 @@
+[project]
+name = "nutc-course-selection"
+version = "0.1.0"
+description = "NUTC 智慧選課助手：爬取學校選課網站課程資料，提供篩選、排課表與衝堂偵測"
+requires-python = ">=3.10"
+dependencies = [
+    "Flask>=3.0",
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
