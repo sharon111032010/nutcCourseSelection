@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>歷年課程分析｜NUTC 智慧選課助手</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/history.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-row">
+      <h1>歷年課程分析</h1>
+      <a href="/">← 返回課程規劃</a>
+    </div>
+  </header>
+  <main class="history-layout">
+    <section class="history-panel" aria-labelledby="overview-title">
+      <div class="history-heading">
+        <h2 id="overview-title">學期總覽</h2>
+        <label>統計學期
+          <select id="history-semester" class="semester-select">
+            <option value="all">全部六學期</option>
+            <option value="1121">112 學年度上學期</option>
+            <option value="1122">112 學年度下學期</option>
+            <option value="1131">113 學年度上學期</option>
+            <option value="1132">113 學年度下學期</option>
+            <option value="1141">114 學年度上學期</option>
+            <option value="1142">114 學年度下學期</option>
+          </select>
+        </label>
+      </div>
+      <p>僅影響總覽；搜尋與課程歷史始終涵蓋六學期。</p>
+      <div id="history-overview" aria-live="polite"><p>歷史資料載入中…</p></div>
+      <button id="history-retry" type="button" class="btn-ghost" hidden>重新載入總覽</button>
+    </section>
+
+    <section class="history-panel" aria-labelledby="search-title">
+      <h2 id="search-title">歷史課程搜尋</h2>
+      <p>以名稱搜尋同名來源紀錄群，不代表群內紀錄已確認為相同課程。</p>
+      <form id="history-search-form" class="history-search">
+        <label for="history-query">課程名稱</label>
+        <input id="history-query" type="search" maxlength="100" autocomplete="off"
+          placeholder="例如：心理學與自我成長" required />
+        <button class="btn-primary" type="submit">搜尋</button>
+      </form>
+      <div id="history-results" aria-live="polite"><p>輸入課名後搜尋。</p></div>
+    </section>
+
+    <section id="history-detail-section" class="history-panel" aria-labelledby="detail-title" hidden>
+      <h2 id="detail-title">課程歷史</h2>
+      <div id="history-detail" aria-live="polite"></div>
+    </section>
+
+    <section class="history-panel history-notes" aria-labelledby="notes-title">
+      <h2 id="notes-title">資料範圍與限制</h2>
+      <ul>
+        <li>僅涵蓋指定六學期的通識查詢資料，不代表全校歷史課程。</li>
+        <li>candidate 是推定相同，尚未確認；同名不等於相同課程。</li>
+        <li>同一學期多組別不增加開課學期數；缺少快照不能視為未開課。</li>
+        <li>學生人數是抓取時網站顯示的觀察值，不保證是最終修課人數；不可將不同組別相加當作不重複學生數。</li>
+        <li>來源為可替換的 current 快照；詳細頁的學期驗證為抽樣，並非逐筆驗證。</li>
+      </ul>
+    </section>
+  </main>
+  <script type="module" src="js/history.js"></script>
+</body>
+</html>

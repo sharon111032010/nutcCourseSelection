@@ -82,6 +82,125 @@ uv run pytest                              # 後端：解析器、cleaner、SQLi
 node --test tests/frontend/*.test.js       # 前端純邏輯：篩選、衝堂、課程列渲染
 ```
 
+## 通識歷史資料
+
+歷史蒐集與網站現有快取完全分開，使用 `data/history_courses.db`，不讀寫
+`data/courses.db`。在專案根目錄執行：
+
+```bash
+uv run python -m backend.history --semesters 1131 1132 --dry-run
+uv run python -m backend.history --semesters 1121 1122 1131 1132 1141 1142
+uv run python -m backend.history --summary
+```
+
+正式蒐集只允許上述六個學期；dry-run 不建立或寫入資料庫。CLI 在 stderr 顯示
+進度，stdout 逐學期輸出 JSON 品質報告（包含 UTC 時間、耗時、HTTP 請求／成功／
+錯誤次數、原始列、開課數、解析錯誤、缺值、學期驗證和 SQLite 寫入狀態）。
+狀態 `complete` 表示來源資料列完整且學期驗證通過；`partial`、`validation_failed`、
+`http_error` 與 `storage_error` 均非成功，程序回傳非零狀態。HTTP 失敗或
+網站要求驗證時停止後續學期。時間、時數／學分或非空人數無法解析時保留原文，
+另計入解析錯誤；`complete` 並不保證每個欄位均可用。
+
+每次依序查詢日間與進修部 `stype=ge`，跨所有請求至少間隔兩秒；每次請求有
+timeout，連線錯誤或 timeout 最多嘗試兩次，HTTP 錯誤和重新導向不重試。
+依學校公布清單、各列表頁所載學期、以及各學制一筆課程詳細頁的學期交叉驗證；
+核對表頭、分頁與網站宣告的總筆數。這是詳細頁**抽樣**，不是逐筆詳細頁驗證。
+空結果、缺頁、來源格式異常或無法確認學期時，不會覆蓋已成功快照。
+
+歷史資料庫的 `snapshots` 區分學期和快照鍵，`offerings` 儲存開課欄位及清理後
+JSON，`classes` 與 `offering_classes` 保留多班關聯，`identities` 預留跨學期
+課程概念但目前不自動配對；`history_runs` 記錄每次嘗試。開課原始 JSON 保留每個
+來源列與列表網址。由於通識查詢列未提供班級代碼，目前班級關聯的 `code` 使用
+班級名稱，不能視為學校正式班級代碼。同一學期預設 `current` 快照可安全重跑；
+成功時在單一交易替換，失敗只追加執行紀錄。schema 可用不同快照鍵擴充保留多個
+快照，但目前 CLI 不提供建立新快照鍵的選項；執行紀錄指向可被替換的快照，
+不是逐次不可變版本。
+
+## 通識歷史分析
+
+分析不重新爬取，並以 SQLite 唯讀交易讀取 `data/history_courses.db`，不使用會建表的
+`HistoryStore` 連線。預設分析六個指定學期的 `current` 快照，缺少與空快照分開呈現：
+
+```bash
+uv run python -m backend.history_analysis summary
+uv run python -m backend.history_analysis frequency --course '心理學與自我成長'
+uv run python -m backend.history_analysis offerings --course '本土語文/臺灣手語'
+uv run python -m backend.history_analysis offerings --course '創意思考與方法' --format csv --output courses.csv
+uv run python -m backend.history_analysis summary --format csv --output summary.csv
+```
+
+預設輸出 JSON 至 stdout；指定 `--format csv` 可輸出 CSV，需寫入檔案時使用
+`--output`。輸出檔必須不存在，程式不覆寫來源資料庫或任何既有檔案。CSV 的複合
+欄位為 JSON 字串；開啟來源不可信的 CSV 前應注意試算表公式風險。`summary` CSV
+按學期、日／進修部及領域分組，每列是互斥的 offering 數；JSON 還包括覆蓋與狀態摘要。
+可用 `--semesters 1131 1132`、`--snapshot-key current` 限定資料。
+
+### 比對與計數口徑
+
+母課程候選按標準化課名分組，以領域和學分檢查衝突；子項候選另按來源的
+`pe_activity` 分組，分析輸出稱為 `subject_variant`。`pe_activity` 並不只用於體育，
+例如也包含語文子項；無法辨識子項時是 unknown，並不推斷沒有子項。未標示領域
+如實顯示為「來源未標示領域」，候選仍可產生但帶缺少證據的提示。教師、班級、
+組別和日／進修部是可檢視的輔助證據，`course_id` 僅用來定位某學期的來源列，
+絕不用來跨學期配對。
+
+`candidate` 是同名且條件未衝突、跨兩個以上學期的**推定**，不是人工確認；
+`conflict` 表示已知領域或學分矛盾，`unknown` 表示證據不足，`confirmed` 只來自
+明確的人工作業。各狀態數按 **offering** 計，母課程與子項各算一套，不能相加。
+`frequency` 分開列出候選和確認的母課程／子項，同一組多筆開課在一學期只計一次
+學期數；`offerings` 提供教師、全部時間區段、組別、班級關聯及人數觀察值。
+若只確認同一候選群的部分開課，該群的確認與剩餘候選可能同時出現，不可相加
+當成總課程數；`candidate_groups_not_confirmed` 只是候選群組數，不是真實概念總數。
+不加總各組別學生人數；人數不是不重複學生人數，也不能證明是當年的最終數字。
+
+人工檢視來源並決定確認後，使用不同於資料庫的新 JSON 檔保存審核者、依據、
+時間、來源列及指紋。例如以下命令中的身分與依據須由**實際審核者**填寫：
+
+```bash
+uv run python -m backend.history_analysis confirm \
+  --course '本土語文/臺灣手語' --variant '臺灣手語' \
+  --parent-identity native-language --variant-identity sign-language \
+  --reviewer '實際審核者' --evidence '實際查核依據' --output review-sign.json
+uv run python -m backend.history_analysis frequency --review review-sign.json
+```
+
+可重複使用 `--review` 載入多個確認檔。確認範圍須至少跨兩個學期且不含衝突；
+只確認選取到的來源列，其他資料仍可使用候選統計。來源快照若變動，指紋不符會
+拒絕沿用舊確認；載入確認檔時應選取涵蓋該檔全部來源列的學期。確認檔亦須納入
+使用者自己的版本與備份管理，程式不會修改來源 SQLite。
+
+這些資料僅涵蓋所選學期的通識查詢，不代表全校；資料反映抓取當時網站顯示的歷史
+資料。每學制僅抽樣一筆詳細頁驗證學期，並非逐筆驗證。各類分析輸出都應保留這些限制。
+
+### 歷年課程 Dashboard
+
+從首頁點選「歷年分析」，或開啟 `/history.html`。總覽可以切換六學期或單一學期；
+搜尋及課程歷史始終以六學期資料配對。缺少快照不視為零開課，同名紀錄群也不代表
+已確認是相同課程。頁面不讀寫課表、收藏或篩選的 localStorage。
+
+歷史 GET API 使用既有唯讀分析函式，不會觸發蒐集：
+
+- `/api/history/summary`：六學期 coverage、offering、學制／領域分布及狀態摘要。
+- `/api/history/courses?q=課名`：正規化名稱的包含搜尋，最多回傳 100 個名稱群。
+- `/api/history/course?name=完整課名`：名稱群摘要、配對頻率與各筆開課資料。
+
+查詢最多 100 字；錯誤回應格式為 `{"error":{"code":"...","message":"..."}}`。
+這些 API 不接受資料庫、快照鍵或 review 路徑作為請求參數。單一請求以六學期的
+`current` 快照完成唯讀交易及配對，不保證不同請求之間快照沒有被外部程序替換。
+
+預設不載入人工確認資料。若已有可信任的 review JSON，可在啟動伺服器時設定
+`NUTC_HISTORY_REVIEWS`，依作業系統路徑分隔符列出檔案（Linux 為冒號）：
+
+```bash
+NUTC_HISTORY_REVIEWS="review-one.json:review-two.json" uv run python -m backend.app
+```
+
+也可在伺服器程式中以 `app.config["HISTORY_REVIEW_PATHS"]` 設定路徑清單。
+僅應指定可信任的本機檔案；review 不可透過瀏覽器上傳或指定。檔案無效、規則版本
+不符或指紋過期時，歷史 API 會回報錯誤，不會悄悄忽略確認資料。Dashboard 不提供
+人工審核介面。啟動原有網站仍會執行既有即時課程啟動流程：若沒有即時快照，可能
+觸發即時爬取；這與歷史 API 的唯讀行為分開。
+
 ## 程式碼結構
 
 - `backend/app.py`：Flask 路由，只負責把 HTTP 請求轉給 `course_service`。

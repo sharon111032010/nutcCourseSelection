@@ -33,3 +33,31 @@ export async function changeSemester(semester) {
   if (!res.ok) throw new Error(`/api/semester 回應錯誤：${res.status}`);
   return res.json();
 }
+
+async function fetchHistory(path, params) {
+  const query = params ? `?${new URLSearchParams(params)}` : "";
+  const res = await fetch(`${path}${query}`);
+  if (!res.ok) {
+    let message = "歷史資料載入失敗，請稍後重試";
+    try {
+      const body = await res.json();
+      if (typeof body?.error?.message === "string") message = body.error.message;
+    } catch {
+      // Non-JSON errors still get a useful, generic message.
+    }
+    throw new Error(message);
+  }
+  return res.json();
+}
+
+export function fetchHistorySummary() {
+  return fetchHistory("/api/history/summary");
+}
+
+export function searchHistoryCourses(query) {
+  return fetchHistory("/api/history/courses", { q: query });
+}
+
+export function fetchHistoryCourse(name) {
+  return fetchHistory("/api/history/course", { name });
+}

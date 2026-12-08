@@ -1,0 +1,35 @@
+.history-layout { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; }
+.history-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; min-width: 0; }
+.history-panel h2 { margin: 0 0 10px; font-size: 1.2rem; }
+.history-panel h3 { font-size: 1rem; margin: 18px 0 8px; }
+.history-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.history-heading label { display: flex; align-items: center; gap: 8px; }
+.history-panel p { margin: 8px 0; }
+.history-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+.history-card { background: var(--surface-2); border-radius: 8px; padding: 12px; }
+.history-card strong { display: block; font-size: 1.35rem; }
+.history-bars { display: grid; gap: 7px; margin: 8px 0; }
+.history-bar-row { display: grid; grid-template-columns: minmax(95px, 180px) 1fr auto; align-items: center; gap: 10px; }
+.history-bar-label { overflow-wrap: anywhere; }
+.history-bar-track { height: 14px; background: var(--surface-2); border-radius: 8px; overflow: hidden; }
+.history-bar-fill { background: var(--accent); height: 100%; }
+.history-muted { color: var(--ink-muted); }
+.history-warning { color: var(--warn); background: var(--warn-tint); padding: 8px 10px; border-radius: 6px; }
+.history-error { color: var(--danger); background: var(--danger-tint); padding: 8px 10px; border-radius: 6px; }
+.history-search { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.history-search input { flex: 1 1 240px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.history-result-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.history-result { border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.history-result button { font-size: 1rem; text-align: left; }
+.history-table-wrap { overflow-x: auto; }
+.history-table { min-width: 1000px; width: 100%; border-collapse: collapse; }
+.history-table th, .history-table td { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+.history-table th { white-space: nowrap; }
+.history-status { display: inline-block; background: var(--surface-2); border-radius: 5px; padding: 1px 5px; margin: 2px 0; }
+.history-notes li { margin: 5px 0; }
+[hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .history-layout { padding: 10px; }
+  .history-panel { padding: 14px; }
+  .history-bar-row { grid-template-columns: minmax(70px, 110px) 1fr auto; gap: 6px; }
+}
