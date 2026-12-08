@@ -49,7 +49,7 @@
                 </select>
               </label>
             </div>
-            <p class="history-muted">選項數字為排除該欄條件後，可命中的名稱群數；不能相加。</p>
+            <p class="history-muted">選項數字為保留其他欄條件、將本欄改為只選該值後的名稱群數（含最低學期數）。本欄多選為「或」；數字不能相加，也不是新增勾選後的總數。</p>
             <button class="btn-primary" type="submit">套用篩選</button>
           </details>
           <div class="history-controls">
@@ -71,6 +71,7 @@
       </div>
       <section id="history-detail-section" aria-labelledby="detail-title" hidden>
         <button id="history-back" type="button" class="btn-ghost">← 返回搜尋結果</button>
+        <button id="history-detail-reload" type="button" class="btn-ghost" hidden>重新載入搜尋結果</button>
         <h2 id="detail-title">課程歷史</h2>
         <div id="history-detail" aria-live="polite"></div>
       </section>

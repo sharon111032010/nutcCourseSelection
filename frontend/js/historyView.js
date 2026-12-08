@@ -185,10 +185,12 @@ export function detailHtml(data) {
   const seen = semesters.filter((s) => s.state !== "missing" && count(s.offerings) > 0);
   const present = semesters.filter((s) => s.state === "present");
   const rows = Array.isArray(data?.offerings) ? data.offerings : [];
+  const hasMatches = rows.some((r) => typeof r.matches_filter === "boolean");
   const coverage = semesters.map((s) => `${text(s.semester)}：${text(COVERAGE_LABELS[s.state] || "未知")}`).join("；");
   const table = rows.map((r) => {
     const classes = Array.isArray(r.classes) ? r.classes.map((c) => text(c.name)).join("、") : "";
-    return `<tr><td>${text(r.semester)}</td><td>${text(DIVISION_LABELS[r.division] || r.division)}</td>` +
+    return `<tr>${hasMatches ? `<td>${r.matches_filter === true ? "符合篩選" : "未符合篩選"}</td>` : ""}` +
+      `<td>${text(r.semester)}</td><td>${text(DIVISION_LABELS[r.division] || r.division)}</td>` +
       `<td>${text(r.course_id)}</td><td>${text(r.subject_variant, "來源未標示可辨識子項")}</td>` +
       `<td>${text(r.teacher)}</td><td>${classes || "—"}<br>組別：${text(r.group)}</td>` +
       `<td>${timeHtml(r)}</td><td>${text(r.students_observed)}</td>` +
@@ -199,7 +201,7 @@ export function detailHtml(data) {
     `<p>快照覆蓋：${coverage || "—"}</p>` +
     `<p>${data?.reviews_loaded ? "已載入人工確認資料" : "未載入人工確認資料"}。學生人數為觀察值，不應跨組別加總為不重複學生數。</p>` +
     (rows.length ? `<div class="history-table-wrap"><table class="history-table"><thead><tr>` +
-      `<th>學期</th><th>學制</th><th>開課代碼</th><th>子項</th><th>教師</th><th>班級／組別</th>` +
+      `${hasMatches ? "<th>篩選命中</th>" : ""}<th>學期</th><th>學制</th><th>開課代碼</th><th>子項</th><th>教師</th><th>班級／組別</th>` +
       `<th>星期／節次／教室</th><th>人數觀察值</th><th>母課程狀態</th><th>子項狀態</th></tr></thead>` +
       `<tbody>${table}</tbody></table></div>` : "<p>沒有開課紀錄。</p>");
 }

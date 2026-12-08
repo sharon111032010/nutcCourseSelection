@@ -149,9 +149,25 @@ def main():
                 assert page.evaluate("""() => [localStorage.getItem('nutc.schedule.v1'),
                                                localStorage.getItem('nutc.favorites.v1')]""") == saved
                 page.get_by_role("link", name="返回課程規劃").click()
+                expect(page.locator("#legacy-course-notice")).to_be_visible()
+                expect(page.locator("#schedule-container")).not_to_contain_text("測試課程")
+                page.get_by_role("button", name="我的收藏").click()
+                expect(page.locator("#course-table-body")).not_to_contain_text("測試課程")
+                page.get_by_role("button", name="搜尋結果").click()
+                page.locator("#keyword-input").fill("測試課程")
+                row = page.locator("#course-table-body tr").filter(has_text="測試課程")
+                row.locator('[data-action="toggle-schedule"]').click()
+                row.locator('[data-action="toggle-favorite"]').click()
                 expect(page.locator("#schedule-container")).to_contain_text("測試課程")
                 page.get_by_role("button", name="我的收藏").click()
                 expect(page.locator("#course-table-body")).to_contain_text("測試課程")
+                assert page.evaluate("""() => {
+                    const id = JSON.stringify(['1151', 'day', 'T1']);
+                    return ['schedule', 'favorites'].every(kind =>
+                        localStorage.getItem(`nutc.${kind}.v3.${encodeURIComponent(id)}`) === '1');
+                }""")
+                assert page.evaluate("""() => [localStorage.getItem('nutc.schedule.v1'),
+                                               localStorage.getItem('nutc.favorites.v1')]""") == saved
                 print(f"{label}: 135 群翻頁、組合篩選、詳情返回、錯誤重試與原頁面檢查通過")
                 context.close()
             browser.close()

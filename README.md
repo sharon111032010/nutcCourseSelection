@@ -197,13 +197,17 @@ uv run python -m backend.history_analysis frequency --review review-sign.json
 `page`、`page_size` 與 `data_version`。排序為 `semesters`（預設）、`offerings`、
 `recent` 或 `name`；預設每頁 20 群、最高 100 群。`results` 分別提供 `matching`
 和 `full_history`；`pagination`、`matching_offering_count`、`coverage` 與
-`facets` 說明結果範圍。facet 數字是在排除該欄自身篩選、保留其餘篩選及最低學期數
-後，每個選項出現在多少個名稱群，不能相加。若選取單一 facet 值會降低符合的學期數，
-實際套用後的結果數可能少於該數字。
+`facets` 說明結果範圍。facet 數字代表保留其他欄的篩選，將該欄既有選擇全部替換成
+該單一選項後，重新套用最低學期數的名稱群數。同欄實際多選為「或」；選項數字不能
+相加，也不代表在現有多選上新增勾選後的總數。
+
+詳情端點可選擇帶入探索篩選條件；此時仍回傳完整名稱群，各筆 `matches_filter` 標示
+offering 是否符合所有條件，且名稱群的命中學期數須達最低學期數。只傳 `name` 的
+既有呼叫不包含此欄位。
 
 首次探索回應包含 `data_version`；後續翻頁帶入該版本，若來源資料或確認檔內容已
-變更會回 `409 history_changed`，應重新載入。未帶版本的查詢仍可使用。詳情 API
-維持完整六學期查詢，且與探索清單是不同請求，兩次請求間快照仍可能改變。
+變更會回 `409 history_changed`，應重新載入。詳情 API 也接受可選的 `data_version`，
+並以相同方式檢查；未帶版本的舊呼叫仍可使用，但無法保證與先前探索結果版本相同。
 
 查詢最多 100 字；錯誤回應格式為 `{"error":{"code":"...","message":"..."}}`。
 這些 API 不接受資料庫、快照鍵或 review 路徑作為請求參數。單一請求以六學期的

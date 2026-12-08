@@ -137,8 +137,85 @@ def test_missing_values_status_and_disjunctive_facets(exploration):
     assert len(cats) == 1 and cats[0]["group_count"] == 2
     assert set(get(client, q="語文").json["results"][0]["subject_variants"]) == {"手語", "閩南語"}
     frequency_facets = get(client, q="心理", min_semesters=2).json["facets"]["semester"]
-    assert {f["value"]: f["group_count"] for f in frequency_facets}["1121"] == 1
-    assert {f["value"]: f["group_count"] for f in frequency_facets}["1122"] == 1
+    assert {f["value"]: f["group_count"] for f in frequency_facets}["1121"] == 0
+    assert {f["value"]: f["group_count"] for f in frequency_facets}["1122"] == 0
+
+
+@pytest.mark.parametrize("params", [
+    {"q": "心理", "min_semesters": 1},
+    {"q": "心理", "min_semesters": 2, "semester": ["1121", "1122"]},
+    {"q": "心理", "min_semesters": 3},
+    {"q": "語文", "category": ["人文", "社會"], "category_unmarked": 1,
+     "min_semesters": 2, "parent_status": "candidate"},
+    {"teacher": "王", "credits_unknown": 1, "parent_status": ["candidate", "unknown"]},
+])
+def test_facets_equal_replacing_that_dimension_with_one_option(exploration, params):
+    _, client = exploration
+    response = get(client, **params)
+    assert response.status_code == 200
+    dimensions = {
+        "semester": ("semester",),
+        "division": ("division",),
+        "category": ("category", "category_unmarked"),
+        "credits": ("credits", "credits_unknown"),
+        "parent_status": ("parent_status",),
+    }
+    for dimension, keys in dimensions.items():
+        for option in response.json["facets"][dimension]:
+            replacement = {key: value for key, value in params.items() if key not in keys}
+            if option["kind"] == "unmarked":
+                replacement["category_unmarked"] = 1
+            elif option["kind"] == "unknown":
+                replacement["credits_unknown"] = 1
+            else:
+                replacement[dimension] = option["value"]
+            result = get(client, **replacement)
+            assert result.status_code == 200
+            assert option["group_count"] == result.json["pagination"]["total_groups"], (
+                dimension, option, replacement
+            )
+
+
+@pytest.mark.parametrize(("params", "expected"), [
+    ({"semester": "1121", "division": "day"}, {"P100", "P101"}),
+    ({"semester": ["1121", "1122"], "category": ["人文", "社會"],
+      "parent_status": "candidate", "min_semesters": 2}, {"P100", "P101", "P200"}),
+    ({"teacher": "李", "credits": 2}, {"P200"}),
+    ({"semester": "1121", "min_semesters": 2}, set()),
+    ({"parent_status": "unknown"}, set()),
+])
+def test_detail_marks_same_offerings_as_explore(exploration, params, expected):
+    _, client = exploration
+    response = client.get("/api/history/course", query_string={"name": "心理學", **params})
+    assert response.status_code == 200
+    offerings = response.json["offerings"]
+    assert {row["course_id"] for row in offerings} == {"P100", "P101", "P200"}
+    assert {row["course_id"] for row in offerings if row["matches_filter"]} == expected
+    exploration_result = get(client, q="心理學", **params)
+    assert exploration_result.json["matching_offering_count"] == len(expected)
+
+
+def test_detail_without_filters_keeps_legacy_shape(exploration):
+    _, client = exploration
+    response = client.get("/api/history/course", query_string={"name": "心理學"})
+    assert response.status_code == 200
+    assert all("matches_filter" not in row for row in response.json["offerings"])
+
+
+def test_detail_version_checks_snapshot_and_legacy_calls(exploration):
+    path, client = exploration
+    version = get(client, q="心理").json["data_version"]
+    detail = client.get("/api/history/course", query_string={
+        "name": "心理學", "data_version": version, "semester": "1121",
+    })
+    assert detail.status_code == 200
+    assert {r["course_id"] for r in detail.json["offerings"] if r["matches_filter"]} == {"P100", "P101"}
+    assert client.get("/api/history/course?name=心理學&data_version=invalid").status_code == 400
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE offerings SET fetched_at='changed' WHERE course_id='P100'")
+    changed = client.get("/api/history/course", query_string={"name": "心理學", "data_version": version})
+    assert changed.status_code == 409 and changed.json["error"]["code"] == "history_changed"
+    assert client.get("/api/history/course?name=心理學").status_code == 200
 
 
 def test_partial_review_and_data_version(exploration, tmp_path, monkeypatch):
@@ -162,9 +239,19 @@ def test_partial_review_and_data_version(exploration, tmp_path, monkeypatch):
     selected = get(client, q="心理", parent_status="confirmed").json["results"][0]
     assert selected["matching"]["offering_count"] == 1
     assert selected["full_history"]["offering_count"] == 3
+    detail = client.get("/api/history/course",
+                        query_string={"name": "心理學", "parent_status": "confirmed"}).json
+    assert {r["course_id"] for r in detail["offerings"] if r["matches_filter"]} == {"P100"}
+    assert {r["parent_status"] for r in detail["offerings"]} == {"candidate", "confirmed"}
     version = first.json["data_version"]
     review_path.write_text(review_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     assert get(client, q="心理", data_version=version).status_code == 409
+    stale_detail = client.get("/api/history/course",
+                              query_string={"name": "心理學", "data_version": version})
+    assert stale_detail.status_code == 409
+    assert stale_detail.json["error"]["code"] == "history_changed"
+    assert "隱私" not in stale_detail.text and "不公開" not in stale_detail.text
+    assert str(tmp_path) not in stale_detail.text
     version = get(client).json["data_version"]
     with sqlite3.connect(path) as conn:
         conn.execute("UPDATE offerings SET fetched_at='changed' WHERE course_id='F000'")

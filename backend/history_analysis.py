@@ -128,37 +128,39 @@ def offering_details(rows):
     return result
 
 
-def explore(data, rows, filters, *, sort="semesters", page=1, page_size=20):
-    """Filter annotated offerings, then group; facets count distinct name groups."""
-    states = ("candidate", "confirmed", "conflict", "unknown")
-
+def matches_offering(row, filters, omit=None):
+    """Apply the common offering-level exploration filters."""
     def normalized(value):
         return normalize(value or "").casefold()
 
-    def matches(row, omit=None):
-        clean = row["clean"]
-        if filters["q"] and not any(filters["q"] in normalized(value) for value in (
-            row["normalized_name"], clean.get("teacher"), row["course_id"],
-        )):
+    clean = row["clean"]
+    if filters["q"] and not any(filters["q"] in normalized(value) for value in (
+        row["normalized_name"], clean.get("teacher"), row["course_id"],
+    )):
+        return False
+    if omit != "semester" and filters["semester"] and row["semester"] not in filters["semester"]:
+        return False
+    if omit != "division" and filters["division"] and clean.get("division") != filters["division"]:
+        return False
+    category = clean.get("category")
+    if omit != "category" and (filters["category"] or filters["category_unmarked"]):
+        if not ((not category and filters["category_unmarked"]) or
+                (category and normalized(category) in filters["category"])):
             return False
-        if omit != "semester" and filters["semester"] and row["semester"] not in filters["semester"]:
+    if filters["teacher"] and filters["teacher"] not in normalized(clean.get("teacher")):
+        return False
+    credits = clean.get("credits")
+    if omit != "credits" and (filters["credits"] or filters["credits_unknown"]):
+        if not ((credits is None and filters["credits_unknown"]) or credits in filters["credits"]):
             return False
-        if omit != "division" and filters["division"] and clean.get("division") != filters["division"]:
-            return False
-        category = clean.get("category")
-        if omit != "category" and (filters["category"] or filters["category_unmarked"]):
-            if not ((not category and filters["category_unmarked"]) or
-                    (category and normalized(category) in filters["category"])):
-                return False
-        if filters["teacher"] and filters["teacher"] not in normalized(clean.get("teacher")):
-            return False
-        credits = clean.get("credits")
-        if omit != "credits" and (filters["credits"] or filters["credits_unknown"]):
-            if not ((credits is None and filters["credits_unknown"]) or credits in filters["credits"]):
-                return False
-        if omit != "parent_status" and filters["parent_status"] and row["parent_status"] not in filters["parent_status"]:
-            return False
-        return True
+    if omit != "parent_status" and filters["parent_status"] and row["parent_status"] not in filters["parent_status"]:
+        return False
+    return True
+
+
+def explore(data, rows, filters, *, sort="semesters", page=1, page_size=20):
+    """Filter annotated offerings, then group; facets count distinct name groups."""
+    states = ("candidate", "confirmed", "conflict", "unknown")
 
     def group(items):
         result = defaultdict(list)
@@ -172,7 +174,7 @@ def explore(data, rows, filters, *, sort="semesters", page=1, page_size=20):
     for row in rows:
         if row["normalized_name"]:
             full_groups[row["normalized_name"]].append(row)
-    matched = group(row for row in rows if matches(row))
+    matched = group(row for row in rows if matches_offering(row, filters))
 
     def aggregate(items):
         stats = summary(data, items)
@@ -204,13 +206,13 @@ def explore(data, rows, filters, *, sort="semesters", page=1, page_size=20):
     } for name, items in selected]
 
     def facet_counts(dimension, values, value_of):
-        # Apply all other filters and the group-level frequency threshold first;
-        # then count each distinct group that has an offering with this value.
-        base_groups = group(row for row in rows if matches(row, omit=dimension))
+        # Replace this dimension with the individual option, then apply the
+        # group-level threshold. Other selections within the dimension are not
+        # included, even though an actual multi-selection is OR.
+        base = [row for row in rows if matches_offering(row, filters, omit=dimension)]
         result = []
         for kind, value in values:
-            count = sum(any(value_of(row) == (kind, value) for row in items)
-                        for items in base_groups.values())
+            count = len(group(row for row in base if value_of(row) == (kind, value)))
             result.append({"kind": kind, "value": value, "group_count": count})
         return result
 

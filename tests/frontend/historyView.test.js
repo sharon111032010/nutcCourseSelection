@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { overviewHtml, searchResultsHtml, detailHtml, timeHtml, statusLabel,
   messageHtml, createLatestRequest, exploreResultsHtml, facetOptionsHtml,
   activeFiltersHtml, paginationHtml } from "../../frontend/js/historyView.js";
+import { fetchHistoryCourse } from "../../frontend/js/api.js";
 
 const summary = {
   scope: "六學期通識", rule_version: "1", reviews_loaded: false,
@@ -58,6 +59,40 @@ test("四種身份與部分確認保持逐筆顯示", () => {
   assert.doesNotMatch(html, /<script>|<img/);
   assert.match(html, /&quot; onclick=&quot;bad/);
   assert.match(html, />0<\/td>/);
+});
+
+test("詳情保留完整歷史並逐筆標示篩選命中", () => {
+  const html = detailHtml({ name: "測試", summary, offerings: [
+    { semester: "1121", course_id: "A", matches_filter: true, classes: [{ name: "甲班" }, { name: "乙班" }] },
+    { semester: "1122", course_id: "B", matches_filter: false, subject_variant: "子項" },
+  ] });
+  assert.match(html, /符合篩選/);
+  assert.match(html, /未符合篩選/);
+  assert.match(html, /甲班、乙班/);
+  assert.match(html, /子項/);
+  assert.match(html, /1121/);
+  assert.match(html, /1122/);
+  assert.doesNotMatch(detailHtml({ summary, offerings: [{ course_id: "A" }] }), /未符合篩選/);
+});
+
+test("詳情請求保留探索篩選，不修改既有參數", async () => {
+  const oldFetch = globalThis.fetch;
+  let requested;
+  globalThis.fetch = async (url) => { requested = url; return { ok: true, json: async () => ({}) }; };
+  try {
+    const filters = new URLSearchParams([["semester", "1121"], ["semester", "1122"], ["teacher", "王"]]);
+    await fetchHistoryCourse("心理學", filters);
+    const params = new URL(requested, "http://localhost").searchParams;
+    assert.equal(params.get("name"), "心理學");
+    assert.deepEqual(params.getAll("semester"), ["1121", "1122"]);
+    assert.equal(params.get("teacher"), "王");
+    assert.equal(params.get("min_semesters"), "1");
+    assert.equal(filters.has("name"), false);
+    await fetchHistoryCourse("心理學");
+    assert.equal(new URL(requested, "http://localhost").searchParams.has("min_semesters"), false);
+  } finally {
+    globalThis.fetch = oldFetch;
+  }
 });
 
 test("顯示所有時段，解析失敗時保留安全的原始時間", () => {

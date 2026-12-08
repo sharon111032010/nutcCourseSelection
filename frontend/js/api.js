@@ -62,8 +62,12 @@ export function searchHistoryCourses(query) {
   return fetchHistory("/api/history/courses", { q: query });
 }
 
-export function fetchHistoryCourse(name) {
-  return fetchHistory("/api/history/course", { name });
+export function fetchHistoryCourse(name, filters, version) {
+  const params = new URLSearchParams(filters);
+  if (filters !== undefined && !params.has("min_semesters")) params.set("min_semesters", "1");
+  if (version) params.set("data_version", version);
+  params.set("name", name);
+  return fetchHistory("/api/history/course", params);
 }
 
 export function fetchHistoryExplore(params) {

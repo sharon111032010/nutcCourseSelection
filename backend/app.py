@@ -100,8 +100,8 @@ def _history_data(*, with_version=False):
     return data, rows, bool(paths)
 
 
-def _history_argument(name):
-    if set(request.args) != {name} or len(request.args.getlist(name)) != 1:
+def _history_argument(name, *, allow_extra=False):
+    if (not allow_extra and set(request.args) != {name}) or len(request.args.getlist(name)) != 1:
         raise HistoryAPIError("invalid_query", "請提供有效的查詢參數", 400)
     raw = request.args[name]
     value = normalize(raw)
@@ -121,10 +121,12 @@ def get_history_summary():
     return jsonify(result)
 
 
-def _explore_arguments():
+def _explore_arguments(*, detail=False):
     allowed = {"q", "semester", "division", "category", "category_unmarked", "teacher",
                "credits", "credits_unknown", "parent_status", "min_semesters", "sort",
                "page", "page_size", "data_version"}
+    if detail:
+        allowed = allowed | {"name"}
     repeated = {"semester", "category", "credits", "parent_status"}
     if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args if k not in repeated):
         raise HistoryAPIError("invalid_query", "查詢參數錯誤", 400)
@@ -229,12 +231,24 @@ def search_history_courses():
 @app.get("/api/history/course")
 @history_endpoint
 def get_history_course():
-    name = _history_argument("name")
-    data, rows, reviews_loaded = _history_data()
+    name = _history_argument("name", allow_extra=True)
+    filters, _, _, _, requested_version = _explore_arguments(detail=True)
+    include_matches = bool(set(request.args) - {"name", "data_version"})
+    if requested_version:
+        data, rows, reviews_loaded, version = _history_data(with_version=True)
+        if requested_version != version:
+            raise HistoryAPIError("history_changed", "歷史資料已更新，請重新載入結果", 409)
+    else:
+        data, rows, reviews_loaded = _history_data()
     selected = [row for row in rows if row["normalized_name"] == name]
     if not selected:
         raise HistoryAPIError("course_not_found", "找不到指定課名，請重新搜尋", 404)
     offerings = history_analysis.offering_details(selected)
+    if include_matches:
+        matched = [history_analysis.matches_offering(row, filters) for row in selected]
+        qualifies = len({row["semester"] for row, is_match in zip(selected, matched) if is_match}) >= filters["min_semesters"]
+        for item, is_match in zip(offerings, matched):
+            item["matches_filter"] = bool(qualifies and is_match)
     for item in offerings:
         # Reviews and fingerprints are needed for validation, not public display.
         for key in ("reviews", "fingerprint", "source_url"):

@@ -1,6 +1,7 @@
 // 課表邏輯：衝堂判斷、學分統計、課表格子渲染。跟課程卡片渲染完全分開。
 
 import { DAY_LABELS, escapeHtml } from "./utils.js";
+import { courseKey } from "./courseIdentity.js";
 
 function sessionsOverlap(a, b) {
   if (a.day !== b.day) return false;
@@ -12,7 +13,8 @@ export function findConflicts(course, scheduleCourses) {
   const conflicts = [];
   const newSessions = course.parsed?.sessions ?? [];
   for (const existing of scheduleCourses) {
-    if (existing.course_id === course.course_id) continue;
+    if (existing === course || (courseKey(course) && courseKey(existing) === courseKey(course))) continue;
+    if (course.semester && existing.semester && course.semester !== existing.semester) continue;
     const existingSessions = existing.parsed?.sessions ?? [];
     for (const ns of newSessions) {
       for (const es of existingSessions) {
@@ -86,7 +88,7 @@ export function renderSchedule(container, scheduleCourses, maxPeriod, onRemove) 
         html += `<div class="cell-entry">
           <span class="cell-name">${escapeHtml(course.course_name)}</span>
           <span class="cell-room">${escapeHtml(session.classroom || "")}</span>
-          <button type="button" class="cell-remove" data-remove-id="${escapeHtml(course.course_id)}" title="從課表移除">×</button>
+          <button type="button" class="cell-remove" data-remove-id="${escapeHtml(courseKey(course))}" title="從課表移除">×</button>
         </div>`;
       }
       html += `</td>`;
@@ -100,7 +102,7 @@ export function renderSchedule(container, scheduleCourses, maxPeriod, onRemove) 
     html += '<div class="unscheduled-list"><p class="unscheduled-title">無固定排課時間（機動排課 / 實習課程）</p><ul>';
     for (const c of unscheduled) {
       html += `<li>${escapeHtml(c.course_name)}（${escapeHtml(c.course_id)}）
-        <button type="button" class="cell-remove" data-remove-id="${escapeHtml(c.course_id)}" title="從課表移除">×</button></li>`;
+        <button type="button" class="cell-remove" data-remove-id="${escapeHtml(courseKey(c))}" title="從課表移除">×</button></li>`;
     }
     html += "</ul></div>";
   }

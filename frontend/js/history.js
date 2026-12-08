@@ -24,6 +24,7 @@ const el = {
   detailSection: document.getElementById("history-detail-section"),
   detail: document.getElementById("history-detail"),
   back: document.getElementById("history-back"),
+  detailReload: document.getElementById("history-detail-reload"),
   semesterFacets: document.getElementById("semester-facets"),
   categoryFacets: document.getElementById("category-facets"),
   creditsFacets: document.getElementById("credits-facets"),
@@ -100,6 +101,7 @@ async function loadExplore(page = 1, preserveVersion = false) {
   const current = latestSearch.next();
   latestDetail.invalidate();
   el.detailSection.hidden = true;
+  el.detailReload.hidden = true;
   el.list.hidden = false;
   const params = preserveVersion ? new URLSearchParams(state.params) : formParams();
   params.set("page", String(page));
@@ -165,14 +167,26 @@ el.results.addEventListener("click", async (event) => {
   el.list.hidden = true;
   el.detailSection.hidden = false;
   el.detail.innerHTML = messageHtml("課程歷史載入中…");
+  el.detailReload.hidden = true;
   window.scrollTo(0, 0);
   try {
-    const data = await fetchHistoryCourse(state.results[index].name);
+    const data = await fetchHistoryCourse(state.results[index].name, state.params, state.version);
     if (current()) el.detail.innerHTML = detailHtml(data);
   } catch (err) {
-    if (current()) el.detail.innerHTML = messageHtml(err.message || "課程歷史載入失敗", true);
+    if (current()) {
+      el.detail.innerHTML = messageHtml(err.message || "課程歷史載入失敗", true);
+      if (err.code === "history_changed") {
+        state.results = [];
+        state.version = null;
+        el.results.innerHTML = messageHtml("歷史資料已更新，請重新載入結果", true);
+        el.pagination.innerHTML = "";
+        el.exploreRetry.hidden = false;
+        el.detailReload.hidden = false;
+      }
+    }
   }
 });
+el.detailReload.addEventListener("click", () => loadExplore());
 el.back.addEventListener("click", () => {
   latestDetail.invalidate();
   el.detailSection.hidden = true;

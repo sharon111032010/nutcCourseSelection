@@ -11,18 +11,22 @@ import {
   maxPeriod,
 } from "./filter.js";
 import { findConflicts, computeStats, renderSchedule } from "./schedule.js";
-import { getScheduleIds, saveScheduleIds, getFavoriteIds, saveFavoriteIds, getFilters, saveFilters } from "./storage.js";
+import { readCourseIds, setCourseSelection, affectsCourseStorage, getFilters, saveFilters,
+  hasLegacyCourseData } from "./storage.js";
 import { DAY_LABELS, GRADE_LABELS, escapeHtml } from "./utils.js";
 import { courseRowHtml } from "./courseView.js";
+import { courseKey, duplicateCourseKeys } from "./courseIdentity.js";
 
 const RESULT_LIMIT = 300;
 
 const state = {
   allCourses: [],
+  semester: null,
+  duplicateKeys: new Set(),
   maxPeriod: 12,
   filters: { ...defaultFilters(), ...(getFilters() || {}) },
-  scheduleIds: new Set(getScheduleIds()),
-  favoriteIds: new Set(getFavoriteIds()),
+  scheduleIds: new Set(),
+  favoriteIds: new Set(),
   view: "all",
 };
 
@@ -53,6 +57,9 @@ const el = {
   scheduleContainer: document.getElementById("schedule-container"),
   conflictDialog: document.getElementById("conflict-dialog"),
   conflictBody: document.getElementById("conflict-body"),
+  legacyNotice: document.getElementById("legacy-course-notice"),
+  identityNotice: document.getElementById("course-identity-notice"),
+  storageNotice: document.getElementById("course-storage-notice"),
 };
 
 function sleep(ms) {
@@ -61,6 +68,19 @@ function sleep(ms) {
 
 function persistFilters() {
   saveFilters(state.filters);
+}
+
+function reloadCourseStorage() {
+  const schedule = readCourseIds("schedule");
+  const favorites = readCourseIds("favorites");
+  if (schedule.ok) state.scheduleIds = new Set(schedule.ids);
+  if (favorites.ok) state.favoriteIds = new Set(favorites.ids);
+  if (el.storageNotice) {
+    el.storageNotice.hidden = schedule.ok && favorites.ok;
+    el.storageNotice.textContent = el.storageNotice.hidden ? "" :
+      "課表或收藏無法讀取；原始資料仍保留，請檢查瀏覽器儲存資料。";
+  }
+  return schedule.ok && favorites.ok;
 }
 
 // ---------- 資料載入與狀態顯示 ----------
@@ -90,7 +110,19 @@ async function waitForReadyAndLoad() {
   if (status.status === "error") return;
 
   const data = await fetchCourses();
-  state.allCourses = data.courses;
+  if ((data.status && data.status !== "ready") || typeof data.semester !== "string" ||
+      !data.semester || !Array.isArray(data.courses)) {
+    updateStatusChip({ status: "error", error: "課程資料尚未就緒，請重新載入。" });
+    return;
+  }
+  state.semester = data.semester;
+  state.allCourses = data.courses.map((course) => ({ ...course, semester: data.semester }));
+  state.duplicateKeys = duplicateCourseKeys(state.allCourses);
+  if (el.identityNotice) {
+    const unsafe = state.duplicateKeys.size || state.allCourses.some((course) => !courseKey(course));
+    el.identityNotice.hidden = !unsafe;
+    el.identityNotice.textContent = unsafe ? "部分課程識別重複或不完整，暫停這些課程的課表與收藏操作，避免誤認。" : "";
+  }
   state.maxPeriod = maxPeriod(data.courses);
   buildFilterControls();
   renderResults();
@@ -213,15 +245,20 @@ function buildFilterControls() {
 
   // 開課班級（下拉 + 勾選，班級數量多，平鋪的 <select> 太佔畫面）
   el.classOptions.innerHTML = "";
-  for (const name of distinctClassNames(state.allCourses)) {
-    const id = `class-opt-${name}`;
+  for (const [index, name] of distinctClassNames(state.allCourses).entries()) {
     const row = document.createElement("label");
     row.className = "dropdown-option";
     row.dataset.label = name;
-    row.innerHTML = `<input type="checkbox" id="${id}" value="${escapeHtml(name)}" ${
-      state.filters.classNames.includes(name) ? "checked" : ""
-    } /> <span>${escapeHtml(name)}</span>`;
-    row.querySelector("input").addEventListener("change", (e) => {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.id = `class-opt-${index}`;
+    input.value = name;
+    input.checked = state.filters.classNames.includes(name);
+    const span = document.createElement("span");
+    span.textContent = name;
+    row.appendChild(input);
+    row.appendChild(span);
+    input.addEventListener("change", (e) => {
       toggleArrayValue(state.filters.classNames, name);
       updateClassFilterLabel();
       onFiltersChanged();
@@ -268,11 +305,16 @@ function showEmpty(message) {
 }
 
 function getScheduleCourses() {
-  return state.allCourses.filter((c) => state.scheduleIds.has(c.course_id));
+  return state.allCourses.filter((c) => isUsableCourse(c) && state.scheduleIds.has(courseKey(c)));
 }
 
 function getFavoriteCourses() {
-  return state.allCourses.filter((c) => state.favoriteIds.has(c.course_id));
+  return state.allCourses.filter((c) => isUsableCourse(c) && state.favoriteIds.has(courseKey(c)));
+}
+
+function isUsableCourse(course) {
+  const key = courseKey(course);
+  return Boolean(key) && !state.duplicateKeys.has(key);
 }
 
 function hasAnyFilterActive() {
@@ -326,7 +368,8 @@ function renderResults() {
   const truncated = visible.length > RESULT_LIMIT;
   const rows = truncated ? visible.slice(0, RESULT_LIMIT) : visible;
   el.tableBody.innerHTML = rows
-    .map((c) => courseRowHtml(c, state.scheduleIds.has(c.course_id), state.favoriteIds.has(c.course_id)))
+    .map((c) => courseRowHtml(c, state.scheduleIds.has(courseKey(c)),
+      state.favoriteIds.has(courseKey(c)), !isUsableCourse(c)))
     .join("");
   if (truncated) {
     el.resultsCount.textContent += `（僅顯示前 ${RESULT_LIMIT} 筆，請縮小篩選範圍看到其餘課程）`;
@@ -364,37 +407,52 @@ function confirmConflict(conflicts) {
   });
 }
 
-async function handleToggleSchedule(courseId) {
-  if (state.scheduleIds.has(courseId)) {
-    handleRemoveFromSchedule(courseId);
+async function handleToggleSchedule(key, selected) {
+  if (typeof selected !== "boolean") return;
+  if (!reloadCourseStorage()) return;
+  if (!selected) {
+    handleRemoveFromSchedule(key);
     return;
   }
-  const course = state.allCourses.find((c) => c.course_id === courseId);
-  if (!course) return;
-
-  const conflicts = findConflicts(course, getScheduleCourses());
+  const course = state.allCourses.find((c) => courseKey(c) === key);
+  if (!course || !isUsableCourse(course)) return;
+  const conflicts = state.scheduleIds.has(key) ? [] : findConflicts(course, getScheduleCourses());
   if (conflicts.length > 0) {
     const proceed = await confirmConflict(conflicts);
-    if (!proceed) return;
+    if (!proceed || !state.allCourses.includes(course) || !isUsableCourse(course)) return;
   }
 
-  state.scheduleIds.add(courseId);
-  saveScheduleIds([...state.scheduleIds]);
+  if (!setCourseSelection("schedule", key, true)) {
+    window.alert("無法儲存課表；既有資料未覆寫，請檢查瀏覽器儲存空間或資料。");
+    return;
+  }
+  reloadCourseStorage();
   renderResults();
   renderScheduleAndStats();
 }
 
-function handleRemoveFromSchedule(courseId) {
-  state.scheduleIds.delete(courseId);
-  saveScheduleIds([...state.scheduleIds]);
+function handleRemoveFromSchedule(key) {
+  const course = state.allCourses.find((c) => courseKey(c) === key);
+  if (!course || !isUsableCourse(course)) return;
+  if (!setCourseSelection("schedule", key, false)) {
+    window.alert("無法儲存課表；既有資料未覆寫，請檢查瀏覽器儲存空間或資料。");
+    return;
+  }
+  reloadCourseStorage();
   renderResults();
   renderScheduleAndStats();
 }
 
-function handleToggleFavorite(courseId) {
-  if (state.favoriteIds.has(courseId)) state.favoriteIds.delete(courseId);
-  else state.favoriteIds.add(courseId);
-  saveFavoriteIds([...state.favoriteIds]);
+function handleToggleFavorite(key, selected) {
+  if (typeof selected !== "boolean") return;
+  const course = state.allCourses.find((c) => courseKey(c) === key);
+  if (!course || !isUsableCourse(course)) return;
+  if (!reloadCourseStorage()) return;
+  if (!setCourseSelection("favorites", key, selected)) {
+    window.alert("無法儲存收藏；既有資料未覆寫，請檢查瀏覽器儲存空間或資料。");
+    return;
+  }
+  reloadCourseStorage();
   renderResults();
 }
 
@@ -470,9 +528,10 @@ function wireStaticEvents() {
   el.tableBody.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-action]");
     if (!btn) return;
-    const { action, id } = btn.dataset;
-    if (action === "toggle-schedule") handleToggleSchedule(id);
-    else if (action === "toggle-favorite") handleToggleFavorite(id);
+    const { action, id, selected } = btn.dataset;
+    if (selected !== "true" && selected !== "false") return;
+    if (action === "toggle-schedule") handleToggleSchedule(id, selected === "true");
+    else if (action === "toggle-favorite") handleToggleFavorite(id, selected === "true");
   });
 
   el.refreshBtn.addEventListener("click", async () => {
@@ -496,5 +555,13 @@ new ResizeObserver(syncHeaderHeight).observe(document.querySelector(".app-header
 syncHeaderHeight();
 
 wireStaticEvents();
+window.addEventListener("storage", (event) => {
+  if (!affectsCourseStorage(event.key)) return;
+  reloadCourseStorage();
+  renderResults();
+  renderScheduleAndStats();
+});
+reloadCourseStorage();
+if (el.legacyNotice) el.legacyNotice.hidden = !hasLegacyCourseData();
 loadSemesters();
 waitForReadyAndLoad();

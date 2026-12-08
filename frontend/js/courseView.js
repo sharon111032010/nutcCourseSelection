@@ -2,6 +2,7 @@
 // 是否已在課表／已收藏由呼叫端（app.js）以參數傳入，方便單獨測試。
 
 import { DAY_LABELS, GRADE_LABELS, escapeHtml } from "./utils.js";
+import { courseKey } from "./courseIdentity.js";
 
 export function periodsLabel(periods) {
   if (!periods || periods.length === 0) return "";
@@ -47,7 +48,7 @@ export function tagsHtml(course) {
   return tags.join("") || "—";
 }
 
-export function courseRowHtml(course, inSchedule, isFavorite) {
+export function courseRowHtml(course, inSchedule, isFavorite, ambiguous = false) {
   const typeCls = course.type === "必" ? "type-required" : "type-elective";
   const group = course.group && course.group !== "---" ? ` · 組${escapeHtml(course.group)}` : "";
   let cap = "—";
@@ -73,10 +74,10 @@ export function courseRowHtml(course, inSchedule, isFavorite) {
       <td class="col-cap">${cap}</td>
       <td class="col-tags">${tagsHtml(course)}</td>
       <td class="col-actions">
-        <button type="button" class="btn-small${inSchedule ? " is-added" : ""}" data-action="toggle-schedule" data-id="${escapeHtml(course.course_id)}">
+        <button type="button" class="btn-small${inSchedule ? " is-added" : ""}" data-action="toggle-schedule" data-id="${escapeHtml(courseKey(course))}" data-selected="${!inSchedule}"${ambiguous ? " disabled" : ""}>
           ${inSchedule ? "✓ 已加入" : "加入課表"}
         </button>
-        <button type="button" class="btn-small${isFavorite ? " is-fav" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(course.course_id)}">
+        <button type="button" class="btn-small${isFavorite ? " is-fav" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(courseKey(course))}" data-selected="${!isFavorite}"${ambiguous ? " disabled" : ""}>
           ${isFavorite ? "★" : "☆"}
         </button>
       </td>
