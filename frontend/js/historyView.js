@@ -200,7 +200,8 @@ export function detailHtml(data) {
     `<p>同名來源紀錄群，並非已確認為同一門課。出現於 ${seen.length} 學期；六學期中 ${present.length} 學期有資料。</p>` +
     `<p>快照覆蓋：${coverage || "—"}</p>` +
     `<p>${data?.reviews_loaded ? "已載入人工確認資料" : "未載入人工確認資料"}。學生人數為觀察值，不應跨組別加總為不重複學生數。</p>` +
-    (rows.length ? `<div class="history-table-wrap"><table class="history-table"><thead><tr>` +
+    (rows.length ? `<p class="table-hint">← 左右滑動查看完整開課紀錄 →</p>` +
+      `<div class="history-table-wrap" role="region" aria-label="課程歷史開課紀錄，可左右捲動" tabindex="0"><table class="history-table"><thead><tr>` +
       `${hasMatches ? "<th>篩選命中</th>" : ""}<th>學期</th><th>學制</th><th>開課代碼</th><th>子項</th><th>教師</th><th>班級／組別</th>` +
       `<th>星期／節次／教室</th><th>人數觀察值</th><th>母課程狀態</th><th>子項狀態</th></tr></thead>` +
       `<tbody>${table}</tbody></table></div>` : "<p>沒有開課紀錄。</p>");

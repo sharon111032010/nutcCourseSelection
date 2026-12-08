@@ -38,7 +38,9 @@ function twoTabs(initial = []) {
   return { tab, values };
 }
 
-const id = (semester, division, course_id) => courseKey({ semester, division, course_id });
+const id = (semester, division, course_id) => courseKey({
+  semester, identity_scheme: "snapshot-v4", snapshot_id: `s-${semester}`, offering_id: `${division}-${course_id}`,
+});
 
 test("獨立分頁各自持有舊狀態時，不同課程的增刪不互相覆寫", () => {
   const browser = twoTabs();
@@ -66,32 +68,33 @@ test("獨立分頁各自持有舊狀態時，不同課程的增刪不互相覆�
   assert.deepEqual(new Set(a.state.schedule), new Set([y, z]));
 });
 
-test("v1 原樣保留；v2 唯讀合併，刪除後重啟不會復活", () => {
+test("v1 和 v2 原樣保留且不讀取", () => {
   const x = id("1121", "day", "X"), y = id("1122", "night", "Y");
   const v2 = JSON.stringify([x, y]);
   const browser = twoTabs([["nutc.schedule.v1", '["old"]'], ["nutc.schedule.v2", v2],
     ["nutc.favorites.v2", JSON.stringify([y])]]);
   const a = browser.tab(), b = browser.tab();
-  assert.deepEqual(new Set(a.state.schedule), new Set([x, y]));
+  assert.deepEqual(a.state.schedule, []);
   assert.equal(a.set("schedule", x, false), true);
   b.reload();
-  assert.deepEqual(b.state.schedule, [y]);
-  assert.deepEqual(browser.tab().state.schedule, [y]);
+  assert.deepEqual(b.state.schedule, []);
+  assert.deepEqual(browser.tab().state.schedule, []);
   assert.equal(browser.values.get("nutc.schedule.v1"), '["old"]');
   assert.equal(browser.values.get("nutc.schedule.v2"), v2);
-  assert.deepEqual(b.state.favorites, [y]);
+  assert.deepEqual(b.state.favorites, []);
 });
 
 test("損壞資料、讀取失敗及寫入失敗不覆寫原始資料", () => {
   const x = id("1121", "day", "X");
   const browser = twoTabs();
   const a = browser.tab();
-  browser.values.set("nutc.schedule.v2", "{broken");
+  const corrupt = "nutc.schedule.v4." + encodeURIComponent(x);
+  browser.values.set(corrupt, "{broken");
   assert.equal(createCourseStorage(a.storage).read("schedule").ok, false);
   assert.equal(a.set("schedule", x, true), false);
-  assert.equal(browser.values.get("nutc.schedule.v2"), "{broken");
-  assert.equal(createCourseStorage({ getItem() { throw new Error("unavailable"); } }).read("schedule").ok, false);
-  browser.values.delete("nutc.schedule.v2");
+  assert.equal(browser.values.get(corrupt), "{broken");
+  assert.equal(createCourseStorage({ get length() { throw new Error("unavailable"); } }).read("schedule").ok, false);
+  browser.values.delete(corrupt);
   a.storage.setItem = () => { throw new Error("quota"); };
   assert.equal(a.set("schedule", x, true), false);
   assert.equal(browser.values.size, 0);
@@ -112,4 +115,42 @@ test("另一分頁的 storage 事件可重讀以同步獨立畫面狀態", () =>
   assert.deepEqual(b.state.schedule, [x]);
   assert.equal(updates, 1);
   assert.deepEqual(a.state.schedule, []); // independently cached until the writer reloads
+});
+
+test("快照身份獨立保存，跨分頁同步但不跨快照或學期沿用", () => {
+  const browser = twoTabs();
+  const a = browser.tab(), b = browser.tab();
+  const snap = (semester, snapshot_id) => courseKey({
+    semester, identity_scheme: "snapshot-v4", snapshot_id, offering_id: "0",
+  });
+  const one = snap("1121", "s1"), two = snap("1121", "s2"), other = snap("1122", "s1");
+  b.onStorage((event) => { if (createCourseStorage(b.storage).affects(event.key)) b.reload(); });
+  assert.equal(a.set("schedule", one, true), true);
+  assert.equal(a.set("favorites", one, true), true);
+  assert.deepEqual(b.state.schedule, [one]);
+  assert.deepEqual(b.state.favorites, [one]);
+  assert(!b.state.schedule.includes(two));
+  assert(!b.state.schedule.includes(other));
+  assert.equal(browser.values.get("nutc.schedule.v4." + encodeURIComponent(one)), "1");
+  assert.equal(b.set("schedule", one, false), true);
+  assert.equal(browser.values.get("nutc.schedule.v4." + encodeURIComponent(one)), "0");
+  assert.deepEqual(browser.tab().state.schedule, []);
+});
+
+test("不同 URI 編碼同一身份但值衝突時拒絕讀寫並保留原值", () => {
+  const x = id("1121", "day", "X");
+  const canonical = "nutc.schedule.v4." + encodeURIComponent(x);
+  const alternative = "nutc.schedule.v4." + encodeURIComponent(x).replace("%5B", "%5b");
+  const browser = twoTabs([[canonical, "1"], [alternative, "0"]]);
+  const storage = {
+    get length() { return browser.values.size; },
+    key: (i) => [...browser.values.keys()][i] ?? null,
+    getItem: (key) => browser.values.get(key) ?? null,
+    setItem: (key, value) => browser.values.set(key, value),
+  };
+  const store = createCourseStorage(storage);
+  assert.equal(store.read("schedule").ok, false);
+  assert.equal(store.set("schedule", x, true), false);
+  assert.equal(browser.values.get(canonical), "1");
+  assert.equal(browser.values.get(alternative), "0");
 });

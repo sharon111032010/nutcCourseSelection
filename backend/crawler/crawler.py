@@ -7,9 +7,11 @@ between each one to avoid hammering the server.
 
 import logging
 import random
+import re
 import time
 
 import requests
+from bs4 import BeautifulSoup
 
 from backend import config
 from backend.crawler.parser import (
@@ -116,3 +118,65 @@ class NutcCrawler:
             if progress_callback:
                 progress_callback(index, len(classes), clsno, class_name, len(rows))
         return all_rows
+
+    def crawl_observations(self):
+        """Fail closed; preserve the query context for every source row."""
+        classes = self.fetch_class_list()
+        if not classes:
+            raise CrawlerError("class list is empty or unavailable")
+        observations = self.observations = []
+        for clsno, class_name in classes:
+            base = config.course_list_url(self.sem, clsno=clsno, division=self.division)
+            expected = None
+            count = 0
+            fingerprints = set()
+            for page in range(1, 501):
+                url = base if page == 1 else f"{base}&_p={page}"
+                html = self._get(url)
+                soup = BeautifulSoup(html, "html.parser")
+                options = parse_semester_options(html)
+                if self.sem not in {option["value"] for option in options}:
+                    raise CrawlerError("semester cannot be validated")
+                totals = [re.search(r"共有\s*(\d+)\s*門課程", node.get_text(" ", strip=True))
+                          for node in soup.select(".list_info")]
+                totals = [int(match.group(1)) for match in totals if match]
+                if len(totals) != 1 or (expected is not None and totals[0] != expected):
+                    raise CrawlerError("course count cannot be validated")
+                expected = totals[0]
+                tables = soup.select("table.grid_view")
+                if len(tables) != 1:
+                    raise CrawlerError("course result table missing or ambiguous")
+                table_rows = tables[0].find_all("tr")
+                headings = [cell.get_text(" ", strip=True) for cell in
+                            table_rows[0].find_all(["th", "td"])] if table_rows else []
+                if headings[1:13] != ["課程代碼", "開課班級", "課程", "組別", "上課時間/教室", "修別",
+                                      "時數 / 學分", "選課人數", "上課教師", "人數限制", "開放外系", "執行"]:
+                    raise CrawlerError("unexpected course table headings")
+                rows = parse_course_list_html(html)
+                if len(rows) != len(table_rows) - 1:
+                    raise CrawlerError("course rows could not be parsed completely")
+                detail_terms = re.findall(r"course_details\.aspx\?sem=(\d+)", html)
+                if rows and (not detail_terms or set(detail_terms) != {self.sem}):
+                    raise CrawlerError("result semester cannot be validated")
+                if page > 1 and not rows:
+                    raise CrawlerError("empty paginated result")
+                fingerprint = tuple((row["course_id"], row["class_name"], row["group"], row["ccid"]) for row in rows)
+                if fingerprint in fingerprints:
+                    raise CrawlerError("duplicate page")
+                fingerprints.add(fingerprint)
+                count += len(rows)
+                if count > expected:
+                    raise CrawlerError("course count exceeds expected total")
+                observations.extend({"raw": row, "provenance": {
+                    "clsno": clsno, "class_name": class_name, "list_url": url,
+                    "page": page, "row": row_number
+                }} for row_number, row in enumerate(rows, start=1))
+                if not has_next_page(html):
+                    if count != expected:
+                        raise CrawlerError("incomplete course result")
+                    break
+            else:
+                raise CrawlerError("pagination limit exceeded")
+        if not observations:
+            raise CrawlerError("empty course result cannot be validated")
+        return observations

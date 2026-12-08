@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>歷年課程分析｜NUTC 智慧選課助手</title>
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/history.css" />
 </head>
@@ -11,7 +12,14 @@
   <header class="app-header">
     <div class="app-header-row">
       <h1>歷年課程分析</h1>
-      <a href="/">← 返回課程規劃</a>
+      <a class="header-link" href="/">← 返回課程規劃</a>
+      <a class="header-link" href="analysis.html">本學期分析 ↗</a>
+      <div class="theme-switcher" role="group" aria-label="外觀主題">
+        <span class="theme-label">外觀</span>
+        <button type="button" data-theme-choice="system" aria-pressed="true">系統</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">亮色</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">黑色</button>
+      </div>
     </div>
   </header>
   <main class="history-layout">

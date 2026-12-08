@@ -40,8 +40,8 @@ def exploration(tmp_path, monkeypatch):
     store.save_snapshot("1131", [], "now")
     monkeypatch.setitem(app.config, "HISTORY_DB_PATH", str(path))
     monkeypatch.setitem(app.config, "HISTORY_REVIEW_PATHS", ())
-    monkeypatch.setattr(course_service, "refresh_async", lambda *a, **k: pytest.fail("不可爬取"))
-    monkeypatch.setattr(course_service, "get_semester_options", lambda: pytest.fail("不可爬取"))
+    monkeypatch.setattr(course_service.CourseCacheService, "start_update", lambda *a, **k: pytest.fail("不可爬取"))
+    monkeypatch.setattr(course_service.CourseCacheService, "semesters", lambda *a: pytest.fail("不可讀取即時快取"))
     return path, app.test_client()
 
 

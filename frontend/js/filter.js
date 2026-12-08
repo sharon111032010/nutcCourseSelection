@@ -15,6 +15,32 @@ export function defaultFilters() {
   };
 }
 
+// Accept older partial settings, but never let malformed fields reach the UI.
+export function normalizeFilters(value) {
+  const filters = defaultFilters();
+  if (value == null) return { filters, valid: false };
+  if (typeof value !== "object" || Array.isArray(value)) return { filters, valid: false };
+  let valid = true;
+  const rules = {
+    keyword: (v) => typeof v === "string",
+    days: (v) => Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= 7),
+    periods: (v) => Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && n > 0),
+    periodMode: (v) => v === "exact" || v === "overlap",
+    types: (v) => Array.isArray(v) && v.every((s) => s === "必" || s === "選"),
+    classNames: (v) => Array.isArray(v) && v.every((s) => typeof s === "string"),
+    geDomains: (v) => Array.isArray(v) && v.every((s) => typeof s === "string"),
+    programTracks: (v) => Array.isArray(v) && v.every((s) => typeof s === "string"),
+    programGrades: (v) => Array.isArray(v) && v.every((n) => Number.isSafeInteger(n) && n >= 1 && n <= 6),
+    onlyOpenForOtherDepartments: (v) => typeof v === "boolean",
+  };
+  for (const [key, check] of Object.entries(rules)) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (check(value[key])) filters[key] = Array.isArray(value[key]) ? [...value[key]] : value[key];
+    else valid = false;
+  }
+  return { filters, valid };
+}
+
 function sessionMatchesDayPeriod(session, filters) {
   const dayOk = filters.days.length === 0 || filters.days.includes(session.day);
   if (!dayOk) return false;

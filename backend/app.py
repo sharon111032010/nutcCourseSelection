@@ -1,12 +1,4 @@
-"""Flask API for the NUTC course planner.
-
-Course data is crawled from the live public course site and cached in
-memory for serving (backend/services/course_service.py), with every
-successful crawl also persisted to a SQLite snapshot (backend/db.py) so
-a restart can serve last-known-good data immediately instead of
-recrawling. GET /api/courses returns whatever is cached right now plus a
-status flag so the frontend can show a loading state.
-"""
+"""Flask API for semester-scoped SQLite course snapshots and history."""
 
 import logging
 import hashlib
@@ -20,7 +12,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
-from backend import history_analysis
+from backend import config, history_analysis
 from backend.history_matching import match, normalize
 from backend.history_reader import DEFAULT_SEMESTERS, read_history
 from backend.history_store import DB_PATH as HISTORY_DB_PATH
@@ -269,59 +261,106 @@ def index():
 
 @app.get("/api/courses")
 def get_courses():
-    state = course_service.get_state()
-    return jsonify(
-        {
-            "status": state["status"],
-            "semester": state["semester"],
-            "source": state["source"],
-            "updated_at": state["updated_at"],
-            "count": state["count"],
-            "courses": state["courses"],
-        }
-    )
+    return _course_snapshot_response(include_courses=True)
 
 
 @app.get("/api/status")
 def get_status():
-    state = course_service.get_state()
-    return jsonify(
-        {
-            "status": state["status"],
-            "semester": state["semester"],
-            "updated_at": state["updated_at"],
-            "count": state["count"],
-            "duplicate_skipped": state["duplicate_skipped"],
-            "parse_error_count": state["parse_error_count"],
-            "error": state["error"],
-        }
-    )
+    return _course_snapshot_response(include_courses=False)
+
+
+@app.get("/api/publication")
+def get_publication():
+    def error(code, message, status):
+        response, status = _course_error(code, message, status)
+        response.headers["Cache-Control"] = "no-store"
+        return response, status
+
+    values = request.args.getlist("semester")
+    if set(request.args) != {"semester"} or len(values) != 1 or not _valid_semester(values[0]):
+        return error("invalid_semester", "請提供一個有效學期代碼", 400)
+    try:
+        publication = course_service._default_service.publication(values[0])
+    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+        app.logger.exception("讀取發布版本失敗")
+        return error("cache_unavailable", "無法確認課程發布版本", 503)
+    if publication is None:
+        return error("cache_not_found", f"{values[0]} 尚無課程快取", 404)
+    response = jsonify({"status": "ready", **publication})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _valid_semester(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9]{2,3}[12]", value) is not None
+
+
+def _course_error(code, message, status):
+    return jsonify({"error": {"code": code, "message": message}}), status
+
+
+def _course_snapshot_response(*, include_courses):
+    values = request.args.getlist("semester")
+    if set(request.args) - {"semester"} or len(values) > 1:
+        return _course_error("invalid_semester", "請提供一個有效學期代碼", 400)
+    deprecated = not values
+    def error(code, message, status):
+        response, status = _course_error(code, message, status)
+        response.headers["Cache-Control"] = "no-store"
+        if deprecated:
+            response.headers["Deprecation"] = "true"
+        return response, status
+    semester = values[0] if values else config.SEMESTER
+    if not _valid_semester(semester):
+        return error("invalid_semester", "請提供有效學期代碼", 400)
+    try:
+        snapshot = course_service._default_service.snapshot(semester)
+    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+        app.logger.exception("讀取課程快取失敗")
+        return error("cache_unavailable", "課程快取無法讀取", 503)
+    if snapshot is None:
+        return error("cache_not_found", f"{semester} 尚無課程快取", 404)
+    result = {"status": "ready", "semester": semester, "source": config.course_list_url(semester), **snapshot}
+    if not include_courses:
+        result.pop("courses")
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    if deprecated:
+        response.headers["Deprecation"] = "true"
+    return response
 
 
 @app.post("/api/refresh")
 def post_refresh():
-    started = course_service.refresh_async()
-    return jsonify({"started": started, "status": course_service.get_state()["status"]})
+    # Deliberately unavailable over HTTP. The local administrator CLI is the
+    # only update entry point; a browser confirmation is not authorization.
+    return _course_error("http_update_disabled", "HTTP 更新已停用；請聯絡管理員", 403)
+
+
+@app.get("/api/updates/<int:job_id>")
+def get_update(job_id):
+    try:
+        job = course_service._default_service.job(job_id)
+    except (sqlite3.Error, OSError, ValueError):
+        return _course_error("update_unavailable", "無法查詢更新", 503)
+    if job is None:
+        return _course_error("update_not_found", "找不到更新工作", 404)
+    return jsonify(job)
 
 
 @app.get("/api/semesters")
 def get_semesters():
-    return jsonify(
-        {
-            "current": course_service.get_state()["semester"],
-            "options": course_service.get_semester_options(),
-        }
-    )
+    try:
+        semesters = course_service._default_service.semesters()
+    except (sqlite3.Error, OSError, ValueError):
+        return _course_error("cache_unavailable", "課程快取無法讀取", 503)
+    return jsonify({"options": [{"value": sem, "label": f"{sem[:-1]}({'上' if sem[-1] == '1' else '下'})"}
+                                for sem in semesters if _valid_semester(sem)]})
 
 
 @app.post("/api/semester")
 def post_semester():
-    payload = request.get_json(silent=True) or {}
-    sem = str(payload.get("semester", "")).strip()
-    if not sem:
-        return jsonify({"started": False, "error": "請提供 semester"}), 400
-    started = course_service.refresh_async(sem=sem)
-    return jsonify({"started": started, "status": course_service.get_state()["status"]})
+    return _course_error("api_retired", "此 API 已停用；請在查詢中指定 semester", 410)
 
 
 if __name__ == "__main__":

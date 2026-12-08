@@ -63,6 +63,20 @@ test("timeCellHtml：無session時退回原始時間字樣並跳脫HTML", () => 
   const html = timeCellHtml(course);
   assert.ok(!html.includes("<img"));
   assert.ok(html.includes("&lt;img"));
+  assert.match(html, /時間無法解析，無法判斷是否衝堂/);
+});
+
+test("部分解析與雙旗標顯示警告而非機動排課", () => {
+  const course = makeCourse({
+    parsed: { sessions: [{ day: 2, periods: [3, 4], classroom: "A" }], parse_error: true, no_schedule: true },
+    raw: { time: '<b>原始</b>' },
+  });
+  const html = timeCellHtml(course);
+  assert.match(html, /無法判斷是否衝堂/);
+  assert.match(html, /第3–4節/);
+  assert.match(html, /&lt;b&gt;原始&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /機動排課/);
+  assert.doesNotMatch(courseRowHtml(course, false, false), /is-unscheduled/);
 });
 
 test("tagsHtml：夜校、開放外系、領域、備註標籤", () => {

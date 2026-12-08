@@ -13,10 +13,13 @@ export function periodsLabel(periods) {
 
 export function timeCellHtml(course) {
   const parsed = course.parsed || {};
-  if (parsed.no_schedule) return '<span class="time-empty">機動排課</span>';
+  if (parsed.no_schedule && parsed.parse_error !== true) return '<span class="time-empty">機動排課</span>';
   const sessions = parsed.sessions || [];
-  if (sessions.length === 0) return `<span class="time-empty">${escapeHtml(course.raw?.time || "時間未知")}</span>`;
-  return sessions
+  const warning = parsed.parse_error === true
+    ? `<div class="time-empty">時間無法解析，無法判斷是否衝堂<br>原始時間：${escapeHtml(course.raw?.time || "未提供")}</div>`
+    : "";
+  if (sessions.length === 0) return warning || `<span class="time-empty">${escapeHtml(course.raw?.time || "時間未知")}</span>`;
+  return warning + sessions
     .map(
       (s) =>
         `<div class="time-line"><span class="t-day">${DAY_LABELS[s.day] || "?"}</span>` +
@@ -60,13 +63,29 @@ export function courseRowHtml(course, inSchedule, isFavorite, ambiguous = false)
   const programBadge = track
     ? ` · <span class="program-badge">${escapeHtml(track)}${grade ? GRADE_LABELS[grade] + "年級" : ""}</span>`
     : "";
+  const reasonLabels = {
+    REPEATED_OBSERVATION_CANDIDATE: "可能是重複來源列，尚未確認",
+    SAME_CCID_DIFFERENT_CONTENT: "相同詳細頁代碼的內容不同",
+    SAME_COURSE_ID_DIFFERENT_CCID: "相同課程代碼對應不同詳細頁代碼",
+    CROSS_DIVISION: "來源跨不同學制",
+    CLASS_OR_GROUP_CONFLICT: "開課班級或組別不同",
+    MISSING_ID_OR_CONTEXT: "識別或來源資訊缺失",
+    INCOMPLETE_SOURCE: "來源不完整",
+    POSSIBLE_MISSING_ID_COLLISION: "缺失識別欄位，無法排除其他來源碰撞",
+  };
+  const reasons = Array.isArray(course.identity_reasons) ? course.identity_reasons : [];
+  const reasonText = reasons.map((reason) => reasonLabels[reason] || reason).join("；") || "課程身份重複或不完整";
+  const disabledTitle = ambiguous
+    ? ` title="${escapeHtml(reasonText)}" disabled`
+    : "";
 
   return `
-    <tr class="row${course.parsed?.no_schedule ? " is-unscheduled" : ""}" data-course-id="${escapeHtml(course.course_id)}">
+    <tr class="row${course.parsed?.no_schedule && course.parsed?.parse_error !== true ? " is-unscheduled" : ""}" data-course-id="${escapeHtml(course.course_id)}">
       <td><span class="type-badge ${typeCls}">${escapeHtml(course.type)}</span></td>
       <td>
         <div class="name-main">${escapeHtml(course.course_name)}</div>
         <div class="name-sub">${escapeHtml(course.course_id)} · ${escapeHtml(course.class_name)}${group}${programBadge}</div>
+        ${ambiguous ? `<div class="hint">無法加入：${escapeHtml(reasonText)}</div>` : ""}
       </td>
       <td class="col-time">${timeCellHtml(course)}</td>
       <td class="col-credits">${course.credits}</td>
@@ -74,10 +93,10 @@ export function courseRowHtml(course, inSchedule, isFavorite, ambiguous = false)
       <td class="col-cap">${cap}</td>
       <td class="col-tags">${tagsHtml(course)}</td>
       <td class="col-actions">
-        <button type="button" class="btn-small${inSchedule ? " is-added" : ""}" data-action="toggle-schedule" data-id="${escapeHtml(courseKey(course))}" data-selected="${!inSchedule}"${ambiguous ? " disabled" : ""}>
+        <button type="button" class="btn-small${inSchedule ? " is-added" : ""}" data-action="toggle-schedule" data-id="${escapeHtml(courseKey(course))}" data-selected="${!inSchedule}"${disabledTitle}>
           ${inSchedule ? "✓ 已加入" : "加入課表"}
         </button>
-        <button type="button" class="btn-small${isFavorite ? " is-fav" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(courseKey(course))}" data-selected="${!isFavorite}"${ambiguous ? " disabled" : ""}>
+        <button type="button" class="btn-small${isFavorite ? " is-fav" : ""}" data-action="toggle-favorite" data-id="${escapeHtml(courseKey(course))}" data-selected="${!isFavorite}"${disabledTitle}>
           ${isFavorite ? "★" : "☆"}
         </button>
       </td>

@@ -72,7 +72,7 @@ test("班級選項以安全 DOM 建立，保留多選及搜尋", async () => {
     setItem: (key, value) => storage.set(key, value),
   };
   globalThis.fetch = async (url) => ({ ok: true, json: async () =>
-    url === "/api/semesters" ? { current: "1151", options: [] } :
+    url === "/api/semesters" ? { options: [{ value: "1151", label: "1151" }] } :
       url === "/api/status" ? { status: "ready", count: courses.length } :
         { semester: "1151", courses } });
   try {

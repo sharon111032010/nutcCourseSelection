@@ -84,6 +84,7 @@ export function renderSchedule(container, scheduleCourses, maxPeriod, onRemove) 
       }
       const conflictCls = entries.length > 1 ? " has-conflict" : "";
       html += `<td class="schedule-cell is-filled${conflictCls}">`;
+      if (entries.length > 1) html += '<span class="schedule-conflict-label">衝堂</span>';
       for (const { course, session } of entries) {
         html += `<div class="cell-entry">
           <span class="cell-name">${escapeHtml(course.course_name)}</span>
@@ -97,7 +98,17 @@ export function renderSchedule(container, scheduleCourses, maxPeriod, onRemove) 
   }
   html += "</tbody></table>";
 
-  const unscheduled = scheduleCourses.filter((c) => c.parsed?.no_schedule);
+  const unknown = scheduleCourses.filter((c) => c.parsed?.parse_error === true);
+  if (unknown.length > 0) {
+    html += '<div class="unscheduled-list schedule-unknown"><p class="unscheduled-title">時間無法解析，無法判斷是否衝堂</p><ul>';
+    for (const c of unknown) {
+      html += `<li><span>${escapeHtml(c.course_name)}（${escapeHtml(c.course_id)}）<br>原始時間：${escapeHtml(c.raw?.time || "未提供")}</span>
+        <button type="button" class="cell-remove" data-remove-id="${escapeHtml(courseKey(c))}" aria-label="從課表移除 ${escapeHtml(c.course_name)}（${escapeHtml(c.course_id)}）" title="從課表移除">×</button></li>`;
+    }
+    html += "</ul></div>";
+  }
+
+  const unscheduled = scheduleCourses.filter((c) => c.parsed?.no_schedule && c.parsed?.parse_error !== true);
   if (unscheduled.length > 0) {
     html += '<div class="unscheduled-list"><p class="unscheduled-title">無固定排課時間（機動排課 / 實習課程）</p><ul>';
     for (const c of unscheduled) {

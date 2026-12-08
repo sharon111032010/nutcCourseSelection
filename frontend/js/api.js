@@ -1,36 +1,41 @@
 // 跟 Flask 後端溝通的唯一入口。其他模組不直接呼叫 fetch。
 
-export async function fetchCourses() {
-  const res = await fetch("/api/courses");
-  if (!res.ok) throw new Error(`/api/courses 回應錯誤：${res.status}`);
+async function fetchCache(path, options) {
+  const res = await fetch(path, options);
+  if (!res.ok) {
+    let body;
+    try { body = await res.json(); } catch { /* response may not be JSON */ }
+    const error = new Error(body?.error?.message || `${path} 回應錯誤：${res.status}`);
+    error.code = body?.error?.code;
+    throw error;
+  }
   return res.json();
 }
 
-export async function fetchStatus() {
-  const res = await fetch("/api/status");
-  if (!res.ok) throw new Error(`/api/status 回應錯誤：${res.status}`);
-  return res.json();
+export function fetchCourses(semester) {
+  return fetchCache(`/api/courses?${new URLSearchParams({ semester })}`);
 }
 
-export async function triggerRefresh() {
-  const res = await fetch("/api/refresh", { method: "POST" });
-  if (!res.ok) throw new Error(`/api/refresh 回應錯誤：${res.status}`);
-  return res.json();
+export function fetchStatus(semester) {
+  return fetchCache(`/api/status?${new URLSearchParams({ semester })}`, { cache: "no-store" });
+}
+
+export function fetchPublication(semester) {
+  return fetchCache(`/api/publication?${new URLSearchParams({ semester })}`, { cache: "no-store" });
+}
+
+export function triggerRefresh(semester) {
+  return fetchCache("/api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ semester }) });
+}
+
+export function fetchUpdate(id) {
+  return fetchCache(`/api/updates/${encodeURIComponent(id)}`);
 }
 
 export async function fetchSemesters() {
   const res = await fetch("/api/semesters");
   if (!res.ok) throw new Error(`/api/semesters 回應錯誤：${res.status}`);
-  return res.json();
-}
-
-export async function changeSemester(semester) {
-  const res = await fetch("/api/semester", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ semester }),
-  });
-  if (!res.ok) throw new Error(`/api/semester 回應錯誤：${res.status}`);
   return res.json();
 }
 

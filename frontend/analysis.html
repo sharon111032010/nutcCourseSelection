@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>本學期課程分析｜NUTC 智慧選課助手</title>
+  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/analysis.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-header-row">
+      <h1>本學期課程分析</h1>
+      <a class="header-link" id="analysis-home-link" href="/">← 返回課程規劃</a>
+      <a class="header-link" href="history.html">歷年分析 ↗</a>
+      <select id="analysis-semester-select" class="semester-select" aria-label="分析學期"></select>
+      <div class="theme-switcher" role="group" aria-label="外觀主題">
+        <span class="theme-label">外觀</span>
+        <button type="button" data-theme-choice="system" aria-pressed="true">系統</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">亮色</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">黑色</button>
+      </div>
+    </div>
+  </header>
+  <main class="analysis-layout">
+    <div class="analysis-intro">
+      <p class="eyebrow">COURSE INSIGHTS</p>
+      <h2>目前快取課程，一眼掌握</h2>
+      <p>排行、開課時段與課程結構，根據同一次快取回應計算。</p>
+    </div>
+    <div class="analysis-state" id="analysis-state" role="status" aria-live="polite">課程資料載入中…</div>
+    <button id="analysis-retry" class="btn-ghost" type="button" hidden>重試讀取快取</button>
+    <div id="analysis-content" hidden>
+      <section class="analysis-meta" aria-label="快取資訊">
+        <span>目前快取學期 <strong id="analysis-semester"></strong></span>
+        <span>資料更新 <strong id="analysis-updated"></strong></span>
+        <span>開課資料列 <strong id="analysis-count"></strong></span>
+      </section>
+      <div id="analysis-kpis" class="analysis-kpis"></div>
+      <section class="analysis-panel" aria-labelledby="quality-title">
+        <div class="section-heading"><div><p class="eyebrow">DATA QUALITY</p><h2 id="quality-title">資料品質摘要</h2></div></div>
+        <div id="analysis-quality" class="quality-grid"></div>
+        <p class="analysis-muted">各項筆數可能重疊；無效時段以受影響的課程資料列數計算。</p>
+      </section>
+      <section class="analysis-panel" aria-labelledby="rank-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">POPULAR COURSES</p><h2 id="rank-title">熱門課程排行</h2></div>
+          <div class="analysis-tabs" role="group" aria-label="排行方式">
+            <button class="view-tab is-active" type="button" data-ranking="people" aria-pressed="true">已選人數</button>
+            <button class="view-tab" type="button" data-ranking="occupancy" aria-pressed="false">名額使用率</button>
+          </div>
+        </div>
+        <p id="ranking-description" class="analysis-muted"></p>
+        <p class="analysis-muted">排行以資料列計算，同一開課可能重複上榜，並非不重複開課排行。</p>
+        <p class="analysis-scroll-hint">← 左右滑動查看完整排行 →</p>
+        <div class="analysis-table-wrap" role="region" aria-label="課程排行，可左右捲動" tabindex="0">
+          <table class="ranking-table">
+            <thead><tr><th scope="col">排名</th><th scope="col">課程</th><th scope="col">教師</th><th scope="col">班級／學制</th><th scope="col">已選／名額</th><th scope="col">使用率</th><th scope="col">合班註記</th></tr></thead>
+            <tbody id="ranking-body"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="analysis-panel" aria-labelledby="heat-title">
+        <div class="section-heading"><div><p class="eyebrow">WEEKLY DISTRIBUTION</p><h2 id="heat-title">開課時段分布</h2></div></div>
+        <p class="analysis-muted">每格為該時段的快取開課資料列數；同一資料列在同一格只計一次，部分解析成功的時段仍會計入。</p>
+        <p class="analysis-scroll-hint">← 左右滑動查看星期與節次 →</p>
+        <div id="analysis-heatmap" class="analysis-table-wrap" role="region" aria-label="星期與節次分布，可左右捲動" tabindex="0"></div>
+        <p class="analysis-muted">顏色越深代表資料列數越多；每格同時顯示實際數字。</p>
+      </section>
+      <section class="analysis-panel" aria-labelledby="structure-title">
+        <div class="section-heading"><div><p class="eyebrow">COURSE STRUCTURE</p><h2 id="structure-title">課程結構</h2></div></div>
+        <div class="structure-grid">
+          <div><h3>必修／選修</h3><p class="analysis-muted">分母：全部快取開課資料列</p><div id="analysis-types"></div></div>
+          <div><h3>通識領域標記</h3><p id="analysis-coverage" class="analysis-muted"></p><div id="analysis-categories"></div></div>
+        </div>
+      </section>
+      <section class="analysis-notes" aria-labelledby="notes-title">
+        <h2 id="notes-title">資料來源與限制</h2>
+        <ul>
+          <li>本頁使用所選學期的本地快取，不保證是學校當前學期或即時資料。</li>
+          <li>舊快取依課程代碼去重；日間／進修部同碼可能被略過，來源也可能不完整。</li>
+          <li>新快取保留有歧義的來源候選；同一開課可能出現多列，統計為資料列數，不能視為不重複開課數。</li>
+          <li>人數為快取建立時的觀察值，並非即時或最終人數；合班與不同課程的人數不能加總為不重複學生數。</li>
+          <li>領域僅計有標記的資料列；沒有標記不代表不是通識。解析不完整的時間可能使時段分布低估。</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="js/analysis.js"></script>
+</body>
+</html>

@@ -5,6 +5,7 @@
   border-collapse: collapse;
   font-size: 11.5px;
   table-layout: fixed;
+  min-width: 420px;
 }
 
 .schedule-grid th.corner { width: 30px; background: var(--surface-2); }
@@ -45,6 +46,13 @@
   background: var(--danger-tint);
 }
 
+.schedule-conflict-label {
+  display: block;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .cell-entry {
   position: relative;
   padding-right: 14px;
@@ -53,12 +61,12 @@
 .cell-entry + .cell-entry {
   margin-top: 3px;
   padding-top: 3px;
-  border-top: 1px dashed rgba(0, 0, 0, 0.15);
+  border-top: 1px dashed var(--border);
 }
 
 .cell-name {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.25;
   color: var(--ink);
@@ -67,7 +75,7 @@
 
 .cell-room {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-muted);
   font-family: var(--mono);
 }
@@ -116,3 +124,6 @@
 }
 
 .unscheduled-list .cell-remove { position: static; width: 16px; height: 16px; }
+
+.schedule-unknown .unscheduled-title { color: var(--danger); }
+.schedule-unknown li span { overflow-wrap: anywhere; }

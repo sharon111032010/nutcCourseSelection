@@ -8,6 +8,7 @@ No server, crawler, source database, or persistent browser profile is used.
 import json
 import mimetypes
 import sys
+import traceback
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -81,14 +82,19 @@ def no_overflow(page, label):
 
 
 def run_viewport(browser, label, viewport):
-    semester = {"current": "1121"}
+    semester = {"current": "1121", "empty": True}
     courses = {
         "1121": [course("A", "日間甲", "day", 1),
                  course("A", "進修甲", "night", 2),
                  course("B", "日間乙", "day", 3, HOSTILE)],
         "1122": [course("A", "下學期甲", "day", 1)],
     }
-    errors, blocked, detail_urls = [], [], []
+    for sem, rows in courses.items():
+        for i, entry in enumerate(rows):
+            entry.update(identity_scheme="snapshot-v4", snapshot_id=f"initial-{sem}",
+                         offering_id=str(i), identity_ambiguous=False)
+    errors, blocked, detail_urls, course_requests = [], [], [], []
+    expected_dialog = {"next": False}
     fail_detail = {"next": False}
     data, annotated = history_fixture()
     previous = history_app._history_data
@@ -120,23 +126,20 @@ def run_viewport(browser, label, viewport):
             route.fulfill(status=response.status_code, content_type="application/json",
                           body=response.get_data(as_text=True))
         elif path == "/api/semesters" and request.method == "GET":
-            route.fulfill(json={"current": semester["current"], "options": [
+            route.fulfill(json={"options": [] if semester["empty"] else [
                 {"value": "1121", "label": "1121"}, {"value": "1122", "label": "1122"}]})
-        elif path in ("/api/status", "/api/courses") and request.method == "GET":
-            current = semester["current"]
-            result = {"status": "ready", "semester": current, "updated_at": None,
-                      "count": len(courses[current])}
+        elif path in ("/api/status", "/api/publication", "/api/courses") and request.method == "GET":
+            course_requests.append(path)
+            current = parse_qs(url.query).get("semester", [None])[0]
+            if current not in courses:
+                route.fulfill(status=404, json={"error": {"code": "cache_not_found", "message": "missing"}})
+                return
+            result = {"status": "ready", "semester": current, "updated_at": "finish",
+                      "count": len(courses[current]), "publication_version": 1,
+                      "published_kind": "v4", "snapshot_id": courses[current][0]["snapshot_id"]}
             if path == "/api/courses":
                 result["courses"] = courses[current]
             route.fulfill(json=result)
-        elif path == "/api/semester" and request.method == "POST":
-            current = json.loads(request.post_data)["semester"]
-            if current not in courses:
-                blocked.append(f"invalid semester: {current}")
-                route.abort()
-                return
-            semester["current"] = current
-            route.fulfill(json={"started": True})
         elif request.method == "GET" and not path.startswith("/api/"):
             target = (FRONTEND / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
             if not target.is_relative_to(FRONTEND) or not target.is_file():
@@ -154,8 +157,19 @@ def run_viewport(browser, label, viewport):
         b = context.new_page()
         for page in (a, b):
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.on("dialog", lambda dialog: (errors.append("unexpected dialog: " + dialog.message), dialog.dismiss()))
+            def handle_dialog(dialog):
+                if expected_dialog["next"]:
+                    expected_dialog["next"] = False
+                else:
+                    errors.append("unexpected dialog: " + dialog.message)
+                dialog.dismiss()
+            page.on("dialog", handle_dialog)
 
+        a.goto(BASE + "/")
+        expect(a.locator("#empty-state")).to_contain_text("尚無已發布的學期")
+        expect(a.locator("#semester-select")).to_be_disabled()
+        assert not course_requests
+        semester["empty"] = False
         # Seed only the isolated origin. v2 identifies a course outside this fixture.
         a.goto(BASE + "/history.html")
         a.evaluate("""() => {
@@ -171,9 +185,10 @@ def run_viewport(browser, label, viewport):
         a.goto(BASE + "/")
         b.goto(BASE + "/")
         for page in (a, b):
+            if not page.locator("#filters-details").evaluate("(node) => node.open"):
+                page.locator("#filters-details summary").click()
             page.get_by_role("button", name="選修").click()
             expect(row(page, "日間甲")).to_be_visible()
-            expect(page.locator("#legacy-course-notice")).to_be_visible()
             expect(button(page, "日間甲", "toggle-schedule")).to_have_attribute("data-selected", "true")
             expect(button(page, "日間甲", "toggle-favorite")).to_have_attribute("data-selected", "true")
             page.evaluate("window.storageEvents = []; window.addEventListener('storage', e => window.storageEvents.push(e.key))")
@@ -208,28 +223,82 @@ def run_viewport(browser, label, viewport):
         expect(button(b, "日間甲", "toggle-favorite")).to_have_attribute("data-selected", "true")
         expect(button(b, "日間乙", "toggle-favorite")).to_have_attribute("data-selected", "false")
         for page in (a, b):
-            assert page.evaluate("window.storageEvents.some(k => k && k.startsWith('nutc.schedule.v3.'))")
-            assert page.evaluate("window.storageEvents.some(k => k && k.startsWith('nutc.favorites.v3.'))")
+            assert page.evaluate("window.storageEvents.some(k => k && k.startsWith('nutc.schedule.v4.'))")
+            assert page.evaluate("window.storageEvents.some(k => k && k.startsWith('nutc.favorites.v4.'))")
 
         a.locator("#semester-select").select_option("1122")
         expect(row(a, "下學期甲")).to_be_visible()
+        expect(row(b, "日間甲")).to_be_visible()
+        assert b.locator("#semester-select").input_value() == "1121"
+        assert "semester=1122" in a.url and "semester=1121" in b.url
+        dashboard = context.new_page()
+        dashboard.on("pageerror", lambda error: errors.append(str(error)))
+        dashboard.goto(BASE + "/analysis.html?semester=1122")
+        expect(dashboard.locator("#analysis-semester")).to_have_text("1122")
+        dashboard.locator("#analysis-semester-select").select_option("1121")
+        expect(dashboard.locator("#analysis-semester")).to_have_text("1121")
+        expect(row(a, "下學期甲")).to_be_visible()
+        assert "semester=1122" in a.url
+        assert "semester=1121" in dashboard.locator("#analysis-home-link").get_attribute("href")
+        dashboard.close()
         expect(button(a, "下學期甲", "toggle-schedule")).to_have_attribute("data-selected", "true")
         button(a, "下學期甲", "toggle-schedule").click()
         button(a, "下學期甲", "toggle-favorite").click()
+        expect(button(a, "下學期甲", "toggle-schedule")).to_have_attribute("data-selected", "false")
+        expect(button(a, "下學期甲", "toggle-favorite")).to_have_attribute("data-selected", "false")
         assert a.evaluate("""() => {
-            const k = (kind, sem, div, id) =>
-                localStorage.getItem(`nutc.${kind}.v3.${encodeURIComponent(JSON.stringify([sem, div, id]))}`);
-            return k('schedule', '1121', 'day', 'A') === '0' &&
-                k('schedule', '1121', 'night', 'A') === '1' &&
-                k('schedule', '1122', 'day', 'A') === '1' &&
-                k('favorites', '1121', 'day', 'B') === '1' &&
-                k('favorites', '1122', 'day', 'A') === '1';
+            const k = (kind, sem, id) =>
+                localStorage.getItem(`nutc.${kind}.v4.${encodeURIComponent(JSON.stringify(['snapshot-v4', sem, `initial-${sem}`, id]))}`);
+            return k('schedule', '1121', '0') === '0' &&
+                k('schedule', '1121', '1') === '1' &&
+                k('schedule', '1122', '0') === '1' &&
+                k('favorites', '1121', '2') === '1' &&
+                k('favorites', '1122', '0') === '1';
         }""")
         a.locator("#semester-select").select_option("1121")
         a.get_by_role("button", name="夜校課程").click()
         expect(button(a, "進修甲", "toggle-schedule")).to_have_attribute("data-selected", "false")
         assert a.evaluate("(keys) => Object.fromEntries(Object.keys(keys).map(k => [k, localStorage.getItem(k)]))", old) == old
         print(f"{label}: FIX-01、FIX-02A 雙分頁／舊資料／跨學期學制通過")
+
+        # Snapshot-scoped identity never picks up the old v3 selection.
+        def snapshot_course(code, name, offering, ambiguous=False):
+            return {**course(code, name, "day", 4), "identity_scheme": "snapshot-v4",
+                    "snapshot_id": "fixture-snapshot-1", "offering_id": offering,
+                    "identity_ambiguous": ambiguous}
+        courses["1121"] = [snapshot_course("A", "快照單筆", "0"),
+                           snapshot_course("COL", "混合可選", "1"),
+                           snapshot_course("COL", "混合歧義", "2", True)]
+        a.evaluate("""() => localStorage.setItem(
+            'nutc.schedule.v3.' + encodeURIComponent(JSON.stringify(['1121', 'day', 'A'])), '1')""")
+        for page in (a, b):
+            page.goto(BASE + "/?semester=1121")
+            expect(row(page, "快照單筆")).to_be_visible()
+        expect(button(a, "快照單筆", "toggle-schedule")).to_have_attribute("data-selected", "true")
+        expect(button(a, "混合可選", "toggle-schedule")).to_be_disabled()
+        expect(button(a, "混合歧義", "toggle-favorite")).to_be_disabled()
+        button(a, "快照單筆", "toggle-schedule").click()
+        button(a, "快照單筆", "toggle-favorite").click()
+        expect(button(b, "快照單筆", "toggle-schedule")).to_have_attribute("data-selected", "false")
+        expect(button(b, "快照單筆", "toggle-favorite")).to_have_attribute("data-selected", "false")
+        a.reload()
+        expect(button(a, "快照單筆", "toggle-schedule")).to_have_attribute("data-selected", "false")
+        courses["1121"][0]["snapshot_id"] = "fixture-snapshot-2"
+        expected_dialog["next"] = True
+        with a.expect_event("dialog") as stale_dialog:
+            button(a, "快照單筆", "toggle-schedule").click()
+        assert "快照已變更" in stale_dialog.value.message
+        a.reload()
+        expect(button(a, "快照單筆", "toggle-schedule")).to_have_attribute("data-selected", "true")
+        expect(button(a, "快照單筆", "toggle-favorite")).to_have_attribute("data-selected", "true")
+        assert a.evaluate("""() => {
+            const old = JSON.stringify(['1121', 'day', 'A']);
+            const snap = JSON.stringify(['snapshot-v4', '1121', 'fixture-snapshot-1', '0']);
+            return localStorage.getItem('nutc.schedule.v3.' + encodeURIComponent(old)) === '1' &&
+                localStorage.getItem('nutc.schedule.v4.' + encodeURIComponent(snap)) === '1' &&
+                localStorage.getItem('nutc.favorites.v4.' + encodeURIComponent(snap)) === '1';
+        }""")
+        print(f"{label}: FIX-02B 快照隔離／重新載入／混合碰撞／雙分頁通過")
 
         # Real history calculations on synthetic rows through Flask's in-process client.
         a.goto(BASE + "/history.html")
@@ -284,6 +353,7 @@ def main():
             except Exception as exc:
                 failures.append((label, repr(exc)))
                 print(f"{label}: FAILED: {exc}", file=sys.stderr)
+                traceback.print_exc()
         browser.close()
     if failures:
         raise AssertionError(failures)

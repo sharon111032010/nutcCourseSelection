@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>NUTC 智慧選課助手</title>
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/schedule.css" />
 </head>
@@ -11,24 +12,35 @@
   <header class="app-header">
     <div class="app-header-row">
       <h1>NUTC 智慧選課助手</h1>
-      <a href="history.html">歷年分析</a>
+      <a class="header-link" id="analysis-link" href="analysis.html">本學期分析 <span aria-hidden="true">↗</span></a>
+      <a class="header-link" href="history.html">歷年分析 <span aria-hidden="true">↗</span></a>
+      <div class="theme-switcher" role="group" aria-label="外觀主題">
+        <span class="theme-label">外觀</span>
+        <button type="button" data-theme-choice="system" aria-pressed="true">系統</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false">亮色</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false">黑色</button>
+      </div>
       <select id="semester-select" class="semester-select" aria-label="學期"></select>
       <input
         type="search"
         id="keyword-input"
         class="keyword-input"
+        aria-label="搜尋課程名稱、教師、課程代碼"
         placeholder="搜尋課程名稱、教師、課程代碼…"
         autocomplete="off"
       />
       <div class="status-row" id="status-row">
         <span class="status-chip" id="status-chip">載入中…</span>
-        <button type="button" id="refresh-btn" class="btn-ghost">重新整理</button>
+        <button type="button" id="refresh-btn" class="btn-ghost" disabled title="HTTP 更新已停用，請聯絡管理員">更新已停用</button>
       </div>
     </div>
   </header>
 
   <main class="app-layout">
     <aside class="filters-panel">
+      <details class="filters-disclosure" id="filters-details" open>
+      <summary>篩選課程</summary>
+      <div class="filters-content">
       <section class="filter-group">
         <h2>星期</h2>
         <div class="pill-group" id="day-filter"></div>
@@ -86,21 +98,23 @@
       </section>
 
       <button type="button" id="clear-filters-btn" class="btn-ghost btn-block">清除所有篩選</button>
+      </div>
+      </details>
     </aside>
 
     <section class="results-panel">
-      <p class="hint" id="legacy-course-notice" hidden>偵測到舊版課表或收藏；因舊資料沒有學期資訊，已保留但不會自動套用，請在對應學期重新選取。</p>
       <p class="hint" id="course-identity-notice" hidden></p>
       <p class="hint" id="course-storage-notice" hidden></p>
+      <p class="hint" id="filter-storage-notice" hidden></p>
       <div class="results-head">
         <span id="results-count">—</span>
         <div class="view-tabs">
-          <button type="button" class="view-tab is-active" data-view="all">搜尋結果</button>
-          <button type="button" class="view-tab" data-view="night">夜校課程</button>
-          <button type="button" class="view-tab" data-view="favorites">我的收藏</button>
+          <button type="button" class="view-tab is-active" data-view="all" aria-pressed="true">搜尋結果</button>
+          <button type="button" class="view-tab" data-view="night" aria-pressed="false">夜校課程</button>
+          <button type="button" class="view-tab" data-view="favorites" aria-pressed="false">我的收藏</button>
         </div>
       </div>
-      <div class="table-scroll">
+      <div class="table-scroll" role="region" aria-label="課程搜尋結果，可左右捲動" tabindex="0">
         <table>
           <thead>
             <tr>
@@ -117,19 +131,21 @@
           <tbody id="course-table-body"></tbody>
         </table>
       </div>
+      <p class="table-hint">← 左右滑動查看完整課程 →</p>
       <p class="empty-state" id="empty-state" hidden></p>
     </section>
 
     <section class="schedule-panel">
       <h2>我的課表</h2>
       <div class="stats-row" id="stats-row"></div>
-      <div id="schedule-container"></div>
+      <p class="table-hint schedule-hint">← 左右滑動查看完整課表 →</p>
+      <div id="schedule-container" role="region" aria-label="課表，可左右捲動" tabindex="0"></div>
     </section>
   </main>
 
   <dialog id="conflict-dialog">
     <form method="dialog" id="conflict-form">
-      <h3>⚠ 課程時間衝突</h3>
+      <h3>⚠ 課程時間提醒</h3>
       <div id="conflict-body"></div>
       <div class="dialog-actions">
         <button type="submit" value="cancel" class="btn-ghost">取消</button>

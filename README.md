@@ -2,51 +2,85 @@
 
 ## 專案簡介
 
-這是一個國立臺中科技大學（NUTC）學生用的選課規劃工具。後端即時爬取學校公開選課網站的課程資料，前端讓學生篩選課程、排課表、標記收藏，並自動偵測排課衝堂。
+這是一個國立臺中科技大學（NUTC）學生用的選課規劃工具。後端讀取已發布的本地課程快照，前端讓學生篩選課程、排課表、標記收藏，並自動偵測排課衝堂。
 
 使用情境：NUTC 學生在選課期間用來快速篩選課程、排出不衝堂的課表。目前沒有帳號系統——課表、收藏、篩選條件存在瀏覽器的 localStorage，課程資料本身則是從學校網站爬下來，快取在伺服器端供所有使用者共用。
 
 ## 系統架構
 
 ```
-瀏覽器前端 --HTTP請求--> Flask API --讀寫狀態--> 記憶體課程快取
-                                                  |
-                                   +--------------+--------------+
-                                   |                             |
-                                觸發／回填                     還原／寫入
-                                   |                             |
-                                   v                             v
-                               背景爬蟲                     SQLite 資料庫
-                                   |
-                              即時爬取 HTTP 請求
-                                   |
-                                   v
-                              學校選課網站
+瀏覽器 --指定學期 GET--> Flask API --唯讀--> 已發布 SQLite 快照
+可信管理員 --本機 CLI（需另行批准）--> 學校來源 --> staged 快照 --> 明確發布
 ```
 
-記憶體課程快取（`course_service`）是系統核心：Flask API 讀寫它來回應前端請求；它觸發背景爬蟲即時爬取學校選課網站；每次爬取成功也會寫入 SQLite 資料庫，伺服器重啟時可以從資料庫還原上次的快取。
+學期屬於每個頁面與請求，不是伺服器全域狀態。啟動、GET 與切換學期不會爬取；無快取時顯示缺少快取。
 
 ## 資料庫設計
 
-2026-10 新加入：課程快取改用 SQLite 持久化（`backend/db.py`，`CourseStore` 類別），檔案位於 `data/courses.db`，不進版控（`.gitignore` 挡掉整個 `data/`）。
+三個 SQLite 檔案互相分離，`data/`（包括 SQLite sidecar）不進版控：
 
-| 資料表 | 用途 | 覆蓋策略 |
-| --- | --- | --- |
-| `courses(semester, course_id, data)` | 存每個學期「最新一次」爬到的課程資料，`data` 是整個課程 dict 的 JSON | 每次爬取成功就整批覆蓋該學期的資料 |
-| `crawl_runs(id, semester, status, count, duplicate_skipped, parse_error_count, error, finished_at)` | 每一次爬取嘗試的歷史記錄（成功或失敗都會留一筆） | 永久保留，只新增不刪除，供之後跨學期比較、分析用 |
+| 路徑 | 用途 |
+| --- | --- |
+| `data/course_cache.db` | 新課程系統：只有 snapshot-v4 |
+| `data/courses.db` | 舊資料唯讀封存；992、1021、1142、1151 不供新 API 查詢 |
+| `data/history_courses.db` | 獨立的歷史分析資料庫 |
 
-重啟伺服器時，`course_service.startup()` 會先嘗試從資料庫還原目前學期的最新快取，有的話馬上用，不用重新爬取；只有在完全沒存過任何資料時才會即時爬取一次。
+新庫的 `cache_jobs`、`cache_observations`、`cache_snapshots`、`cache_offerings`、
+`cache_offering_observations`、`cache_publications`、`cache_publication_log`、
+`cache_recovery_log` 保存工作、來源、快照與稽核；`cache_schema` 識別結構。
+不存在自動 migration：舊課程曾去重，缺少來源 observation，不能冒充已驗證 v4。
+
+**只在目標不存在時明確初始化：**
+
+```bash
+python -m backend.init_db
+```
+
+預設建立 `data/course_cache.db`；可另指定不存在的新路徑。既有檔案一律拒絕，
+不覆寫或升級。啟動與 GET 不建庫、不爬取。新庫初始沒有已發布學期：學期清單為空，
+指定學期 courses/publication 為 404；未建庫或 schema 不符為 503。
+
+### 本機快照管理與復原
+
+管理 CLI 只供可信管理員，`DB` 必須為已初始化的新庫：
+
+```bash
+python -m backend.cache_admin --database DB list --semester 1151
+python -m backend.cache_admin --database DB inspect --semester 1151 --snapshot SNAPSHOT_ID
+python -m backend.cache_admin --database DB publish --semester 1151 --snapshot SNAPSHOT_ID --expected-version VERSION --actor OPERATOR --reason REASON --confirm
+python -m backend.cache_admin --database DB rollback --semester 1151 --snapshot PREVIOUS_ID --expected-version VERSION --actor OPERATOR --reason REASON --confirm
+python -m backend.cache_admin --database DB jobs
+python -m backend.cache_admin --database DB terminate --job JOB_ID --actor OPERATOR --reason REASON --confirm-worker-stopped
+```
+
+`list` 的 published pointer 包含目前版本，首次發布之前為 0；亦可查詢
+`/api/publication?semester=1151`。收集成功只形成 staged snapshot，不自動發布。
+發布及回切重新驗證來源關聯與身份，遞增版本並紀錄操作人和原因；回切只指向既有 v4，
+不刪除快照。碰撞或缺識別不會為發布而放寬；所有候選均歧義時拒絕發布。
+
+`jobs` 可檢查 running 工作。終止前必須確認所有節點上的原 worker 都已停止，
+提供真實操作人與原因並明確確認；不得僅因逾時解鎖。遲到 worker 無法提交，
+但尚在記憶體中的 observation 無法恢復。
+
+本機 `update` 會向學校發出真實請求，必須另行批准並提供 `--confirm-school-requests`；
+HTTP 更新固定停用，啟動不會自動更新。正式開放前須另確認部署存取控制及來源使用規範。
+課表／收藏僅使用 v4 快照識別，舊 key 保留但不讀取或映射。操作前檢查發布版本；
+檢查與 localStorage 寫入不是原子交易，發布後應重新載入。
 
 ## API 端點
 
 | 路由 | 方法 | 用途 |
 | --- | --- | --- |
 | `/` | GET | 回傳前端首頁 |
-| `/api/courses` | GET | 回傳目前快取的完整課程清單 |
-| `/api/status` | GET | 回傳目前快取狀態（empty / loading / ready / error）、更新時間、課程數等 |
-| `/api/refresh` | POST | 手動觸發重新爬取目前學期 |
-| `/api/semesters` | GET | 回傳學期下拉選單選項 |
-| `/api/semester` | POST | 切換到另一個學期並開始爬取 |
+| `/api/courses?semester=1151` | GET | 回傳指定學期快取；不存在為 404 |
+| `/api/status?semester=1151` | GET | 回傳指定學期快取統計 |
+| `/api/publication?semester=1151` | GET | 輕量查詢已發布快照的版本 |
+| `/api/refresh` | POST | 固定回傳 403；HTTP 更新停用 |
+| `/api/updates/{job_id}` | GET | 查詢工作狀態 |
+| `/api/semesters` | GET | 只列已發布學期，不連學校 |
+| `/api/semester` | POST | 已停用，回傳 410 |
+
+舊版無參數 courses/status GET 暫時固定使用 `config.SEMESTER` 並標記 deprecated。
 
 ## 本機執行方式
 
@@ -64,8 +98,8 @@ uv run python -m backend.app > server.log 2>&1 &
 
 驗證資料庫是否正常運作：
 
-- 第一次執行會建立 `data/courses.db`，可用 `sqlite3 data/courses.db ".tables"` 確認 `courses` 與 `crawl_runs` 兩張表都存在。
-- 重啟伺服器後呼叫 `curl localhost:5050/api/status`，應該馬上拿到上次的快取結果（`updated_at` 不會變），不用等重新爬取。
+- 啟動與查詢不建立資料庫；資料庫不存在時 API 明確回報不可用。
+- 重啟後查詢 `/api/status?semester=1151`，可讀取已發布快照；未發布為 404。
 
 ### 常見問題
 
