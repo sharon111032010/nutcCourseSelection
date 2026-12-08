@@ -94,6 +94,70 @@ export function searchResultsHtml(data) {
     }).join("")}</ul>`;
 }
 
+export function exploreResultsHtml(data) {
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  const total = count(data?.pagination?.total_groups);
+  const missing = (Array.isArray(data?.coverage) ? data.coverage : []).filter((c) => c.state === "missing");
+  const intro = `<p>符合 ${total} 個名稱群、${count(data?.matching_offering_count)} 筆 offering。` +
+    `同名群不等於已確認相同課程；詳情顯示完整六學期。</p>` +
+    `<p>${data?.reviews_loaded ? "已載入人工確認資料" : "未載入人工確認資料"}</p>` +
+    (missing.length ? `<p class="history-warning">缺少快照：${missing.map((c) => text(c.semester)).join("、")}；未視為零開課。</p>` : "") +
+    (count(data?.unnamed_offering_count) ? `<p class="history-warning">有 ${count(data.unnamed_offering_count)} 筆來源未標示課名，無法列入名稱群。</p>` : "");
+  if (!rows.length) return intro + "<p>目前這一頁沒有符合的名稱群。</p>";
+  const formatCounts = (counts) => Object.keys(STATUS_LABELS)
+    .map((status) => `${text(status)} ${count(counts?.[status])}`).join("／");
+  return intro + `<ul class="history-result-list">${rows.map((r, i) => {
+    const matched = r.matching || {};
+    const full = r.full_history || {};
+    return `<li class="history-result"><button type="button" class="btn-ghost" data-result-index="${i}">${text(r.name)}</button>` +
+      `<p>符合條件：${count(matched.semester_count)} 學期（${text((matched.semesters || []).join("、"))}）、${count(matched.offering_count)} 筆</p>` +
+      `<p>符合狀態：${formatCounts(matched.parent_status_counts)}</p>` +
+      `<p>完整歷史：${count(full.semester_count)} 學期、${count(full.offering_count)} 筆；${formatCounts(full.parent_status_counts)}</p>` +
+      `<p>子項：${text((r.subject_variants || []).join("、"), "來源未標示可辨識子項")}</p></li>`;
+  }).join("")}</ul>`;
+}
+
+export function facetOptionsHtml(options, field, params, coverage = []) {
+  if (!Array.isArray(options) || !options.length) return '<span class="history-muted">無可用選項</span>';
+  const coverageByTerm = Object.fromEntries(coverage.map((c) => [c.semester, c.state]));
+  return options.map((option) => {
+    const special = option.kind === "unmarked" || option.kind === "unknown";
+    const name = special ? (field === "category" ? "category_unmarked" : "credits_unknown") : field;
+    const value = special ? "1" : String(option.value);
+    const selected = params.getAll(name).includes(value);
+    let label = special ? (field === "category" ? "來源未標示領域" : "學分未知") : value;
+    if (field === "parent_status") label = statusLabel(value);
+    if (field === "credits" && !special) label = `${value} 學分`;
+    if (field === "semester" && coverageByTerm[value] === "missing") label += "（缺少快照）";
+    return `<label><input type="checkbox" name="${text(name)}" value="${text(value)}"${selected ? " checked" : ""} /> ` +
+      `${text(label)}（${count(option.group_count)}）</label>`;
+  }).join("");
+}
+
+export function activeFiltersHtml(params) {
+  const labels = {
+    q: "關鍵字", semester: "學期", division: "學制", category: "領域",
+    category_unmarked: "來源未標示領域", teacher: "教師包含", credits: "學分",
+    credits_unknown: "學分未知", parent_status: "母課程狀態", min_semesters: "最低學期數",
+  };
+  const parts = [];
+  for (const [key, value] of params) {
+    if (!labels[key] || !value || (key === "min_semesters" && value === "1")) continue;
+    const display = key === "division" ? (DIVISION_LABELS[value] || value) : value;
+    parts.push(key.endsWith("_unmarked") || key.endsWith("_unknown") ?
+      text(labels[key]) : `${text(labels[key])}：${text(display)}`);
+  }
+  return `<p>已選條件：${parts.length ? parts.join("；") : "無（全部名稱群）"}</p>`;
+}
+
+export function paginationHtml(pagination) {
+  const page = count(pagination?.page) || 1;
+  const totalPages = count(pagination?.total_pages);
+  return `<button type="button" class="btn-ghost" data-page-action="prev"${page <= 1 ? " disabled" : ""}>上一頁</button>` +
+    `<span>第 ${totalPages ? page : 0} / ${totalPages} 頁</span>` +
+    `<button type="button" class="btn-ghost" data-page-action="next"${!totalPages || page >= totalPages ? " disabled" : ""}>下一頁</button>`;
+}
+
 export function timeHtml(row) {
   const sessions = Array.isArray(row.sessions) ? row.sessions : [];
   const blocks = sessions.map((session) => {

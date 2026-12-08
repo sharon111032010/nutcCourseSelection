@@ -39,13 +39,17 @@ async function fetchHistory(path, params) {
   const res = await fetch(`${path}${query}`);
   if (!res.ok) {
     let message = "歷史資料載入失敗，請稍後重試";
+    let code = "";
     try {
       const body = await res.json();
       if (typeof body?.error?.message === "string") message = body.error.message;
+      if (typeof body?.error?.code === "string") code = body.error.code;
     } catch {
       // Non-JSON errors still get a useful, generic message.
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.code = code;
+    throw error;
   }
   return res.json();
 }
@@ -60,4 +64,8 @@ export function searchHistoryCourses(query) {
 
 export function fetchHistoryCourse(name) {
   return fetchHistory("/api/history/course", { name });
+}
+
+export function fetchHistoryExplore(params) {
+  return fetchHistory("/api/history/explore", params);
 }

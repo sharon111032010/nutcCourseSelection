@@ -15,7 +15,68 @@
     </div>
   </header>
   <main class="history-layout">
-    <section class="history-panel" aria-labelledby="overview-title">
+    <nav class="history-tabs" aria-label="歷年分析頁面">
+      <button type="button" id="explore-tab" class="view-tab is-active" aria-pressed="true">探索課程</button>
+      <button type="button" id="overview-tab" class="view-tab" aria-pressed="false">統計總覽</button>
+    </nav>
+    <section id="explore-panel" class="history-panel" aria-labelledby="search-title">
+      <div id="history-explore-list">
+        <h2 id="search-title">探索課程</h2>
+        <p>不輸入關鍵字即可瀏覽所有名稱群。不同條件必須由同一筆開課同時符合；同欄多選為「或」。</p>
+        <form id="history-search-form">
+          <div class="history-search">
+            <label for="history-query">關鍵字</label>
+            <input id="history-query" name="q" type="search" maxlength="100" autocomplete="off"
+              placeholder="課名、教師或當學期課程代碼" />
+            <button class="btn-primary" type="submit">搜尋</button>
+          </div>
+          <details class="history-filter-details">
+            <summary>篩選條件</summary>
+            <div class="history-filter-grid">
+              <fieldset><legend>學期</legend><div id="semester-facets" class="history-options"></div></fieldset>
+              <fieldset><legend>日間／進修</legend>
+                <label><input type="radio" name="division" value="" checked /> 全部</label>
+                <label><input type="radio" name="division" value="day" /> 日間</label>
+                <label><input type="radio" name="division" value="night" /> 進修</label>
+              </fieldset>
+              <fieldset><legend>通識領域</legend><div id="category-facets" class="history-options"></div></fieldset>
+              <fieldset><legend>學分</legend><div id="credits-facets" class="history-options"></div></fieldset>
+              <fieldset><legend>母課程配對狀態</legend><div id="status-facets" class="history-options"></div></fieldset>
+              <label>教師包含 <input id="history-teacher" name="teacher" type="search" maxlength="100" /></label>
+              <label>最低開課學期數
+                <select id="history-min-semesters" name="min_semesters">
+                  <option value="1">至少 1 學期</option>
+                </select>
+              </label>
+            </div>
+            <p class="history-muted">選項數字為排除該欄條件後，可命中的名稱群數；不能相加。</p>
+            <button class="btn-primary" type="submit">套用篩選</button>
+          </details>
+          <div class="history-controls">
+            <label>排序
+              <select id="history-sort" name="sort">
+                <option value="semesters">命中學期數（多至少）</option>
+                <option value="offerings">命中開課數（多至少）</option>
+                <option value="recent">最近開課學期</option>
+                <option value="name">課程名稱</option>
+              </select>
+            </label>
+            <button id="history-clear" type="button" class="btn-ghost">清除全部</button>
+          </div>
+        </form>
+        <div id="history-selected" aria-live="polite"></div>
+        <div id="history-results" aria-live="polite"><p>歷史資料載入中…</p></div>
+        <div id="history-pagination" class="history-pagination" aria-label="搜尋結果分頁"></div>
+        <button id="history-explore-retry" type="button" class="btn-ghost" hidden>重新載入結果</button>
+      </div>
+      <section id="history-detail-section" aria-labelledby="detail-title" hidden>
+        <button id="history-back" type="button" class="btn-ghost">← 返回搜尋結果</button>
+        <h2 id="detail-title">課程歷史</h2>
+        <div id="history-detail" aria-live="polite"></div>
+      </section>
+    </section>
+
+    <section id="overview-panel" class="history-panel" aria-labelledby="overview-title" hidden>
       <div class="history-heading">
         <h2 id="overview-title">學期總覽</h2>
         <label>統計學期
@@ -33,26 +94,7 @@
       <p>僅影響總覽；搜尋與課程歷史始終涵蓋六學期。</p>
       <div id="history-overview" aria-live="polite"><p>歷史資料載入中…</p></div>
       <button id="history-retry" type="button" class="btn-ghost" hidden>重新載入總覽</button>
-    </section>
-
-    <section class="history-panel" aria-labelledby="search-title">
-      <h2 id="search-title">歷史課程搜尋</h2>
-      <p>以名稱搜尋同名來源紀錄群，不代表群內紀錄已確認為相同課程。</p>
-      <form id="history-search-form" class="history-search">
-        <label for="history-query">課程名稱</label>
-        <input id="history-query" type="search" maxlength="100" autocomplete="off"
-          placeholder="例如：心理學與自我成長" required />
-        <button class="btn-primary" type="submit">搜尋</button>
-      </form>
-      <div id="history-results" aria-live="polite"><p>輸入課名後搜尋。</p></div>
-    </section>
-
-    <section id="history-detail-section" class="history-panel" aria-labelledby="detail-title" hidden>
-      <h2 id="detail-title">課程歷史</h2>
-      <div id="history-detail" aria-live="polite"></div>
-    </section>
-
-    <section class="history-panel history-notes" aria-labelledby="notes-title">
+      <section class="history-notes" aria-labelledby="notes-title">
       <h2 id="notes-title">資料範圍與限制</h2>
       <ul>
         <li>僅涵蓋指定六學期的通識查詢資料，不代表全校歷史課程。</li>
@@ -61,6 +103,7 @@
         <li>學生人數是抓取時網站顯示的觀察值，不保證是最終修課人數；不可將不同組別相加當作不重複學生數。</li>
         <li>來源為可替換的 current 快照；詳細頁的學期驗證為抽樣，並非逐筆驗證。</li>
       </ul>
+      </section>
     </section>
   </main>
   <script type="module" src="js/history.js"></script>

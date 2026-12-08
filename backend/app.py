@@ -9,7 +9,10 @@ status flag so the frontend can show a loading state.
 """
 
 import logging
+import hashlib
+import json
 import os
+import re
 import sqlite3
 from collections import defaultdict
 from functools import wraps
@@ -19,7 +22,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from backend import history_analysis
 from backend.history_matching import match, normalize
-from backend.history_reader import read_history
+from backend.history_reader import DEFAULT_SEMESTERS, read_history
 from backend.history_store import DB_PATH as HISTORY_DB_PATH
 from backend.services import course_service
 
@@ -61,7 +64,7 @@ def history_endpoint(fn):
     return wrapped
 
 
-def _history_data():
+def _history_data(*, with_version=False):
     """Read all six terms before matching, using only trusted server settings."""
     path = app.config["HISTORY_DB_PATH"]
     if not Path(path).is_file():
@@ -82,10 +85,18 @@ def _history_data():
         paths = app.config["HISTORY_REVIEW_PATHS"]
         if not isinstance(paths, (tuple, list)):
             raise ValueError("invalid review settings")
-        reviews = history_analysis.load_reviews(paths)
+        reviews, review_digest = history_analysis.load_reviews(paths, with_digest=True)
         rows = match(data["offerings"], reviews)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise HistoryAPIError("history_review_invalid", "歷史資料或人工確認資料無效", 500) from exc
+    if with_version:
+        classifications = [(r["parent_status"], r["variant_status"], r["parent_identity"],
+                            r["variant_identity"], r["parent_reasons"], r["variant_reasons"]) for r in rows]
+        payload = json.dumps({"data": data, "review_digest": review_digest,
+                              "rule_version": history_analysis.RULE_VERSION,
+                              "classifications": classifications}, ensure_ascii=False,
+                             sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return data, rows, bool(paths), hashlib.sha256(payload).hexdigest()
     return data, rows, bool(paths)
 
 
@@ -107,6 +118,82 @@ def get_history_summary():
     data, rows, reviews_loaded = _history_data()
     result = history_analysis.summary(data, rows)
     result["reviews_loaded"] = reviews_loaded
+    return jsonify(result)
+
+
+def _explore_arguments():
+    allowed = {"q", "semester", "division", "category", "category_unmarked", "teacher",
+               "credits", "credits_unknown", "parent_status", "min_semesters", "sort",
+               "page", "page_size", "data_version"}
+    repeated = {"semester", "category", "credits", "parent_status"}
+    if set(request.args) - allowed or any(len(request.args.getlist(k)) != 1 for k in request.args if k not in repeated):
+        raise HistoryAPIError("invalid_query", "查詢參數錯誤", 400)
+
+    def value(key, default=""):
+        raw = request.args.get(key, default)
+        if len(raw) > HISTORY_QUERY_LIMIT:
+            raise HistoryAPIError("invalid_query", "查詢內容不可超過 100 字", 400)
+        result = normalize(raw)
+        if len(result) > HISTORY_QUERY_LIMIT:
+            raise HistoryAPIError("invalid_query", "查詢內容不可超過 100 字", 400)
+        return result
+
+    def values(key):
+        raw = request.args.getlist(key)
+        if len(raw) > 50 or any(not normalize(x) or len(x) > HISTORY_QUERY_LIMIT or
+                                len(normalize(x)) > HISTORY_QUERY_LIMIT for x in raw):
+            raise HistoryAPIError("invalid_query", "查詢條件無效", 400)
+        return {normalize(x) for x in raw}
+
+    def integer(key, default, low, high):
+        raw = value(key, str(default))
+        if not re.fullmatch(r"[0-9]{1,9}", raw) or not low <= int(raw) <= high:
+            raise HistoryAPIError("invalid_query", "數值查詢條件無效", 400)
+        return int(raw)
+
+    def flag(key):
+        raw = value(key, "0")
+        if raw not in ("0", "1"):
+            raise HistoryAPIError("invalid_query", "查詢條件無效", 400)
+        return raw == "1"
+
+    semesters = values("semester")
+    statuses = values("parent_status")
+    division = value("division")
+    if not semesters <= set(DEFAULT_SEMESTERS) or not statuses <= {"candidate", "confirmed", "conflict", "unknown"}:
+        raise HistoryAPIError("invalid_query", "學期或配對狀態無效", 400)
+    if division not in ("", "all", "day", "night"):
+        raise HistoryAPIError("invalid_query", "學制無效", 400)
+    credits = values("credits")
+    if any(not re.fullmatch(r"[0-9]{1,4}", c) or int(c) > 1000 for c in credits):
+        raise HistoryAPIError("invalid_query", "學分無效", 400)
+    sort = value("sort", "semesters")
+    if sort not in ("semesters", "offerings", "recent", "name"):
+        raise HistoryAPIError("invalid_query", "排序方式無效", 400)
+    version = value("data_version")
+    if version and not re.fullmatch(r"[a-f0-9]{64}", version):
+        raise HistoryAPIError("invalid_query", "資料版本無效", 400)
+    filters = {
+        "q": value("q").casefold(), "semester": semesters,
+        "division": "" if division == "all" else division,
+        "category": {x.casefold() for x in values("category")},
+        "category_unmarked": flag("category_unmarked"),
+        "teacher": value("teacher").casefold(),
+        "credits": {int(c) for c in credits}, "credits_unknown": flag("credits_unknown"),
+        "parent_status": statuses, "min_semesters": integer("min_semesters", 1, 1, 6),
+    }
+    return filters, sort, integer("page", 1, 1, 1_000_000), integer("page_size", 20, 1, 100), version
+
+
+@app.get("/api/history/explore")
+@history_endpoint
+def explore_history_courses():
+    filters, sort, page, page_size, requested_version = _explore_arguments()
+    data, rows, reviews_loaded, version = _history_data(with_version=True)
+    if requested_version and requested_version != version:
+        raise HistoryAPIError("history_changed", "歷史資料已更新，請重新載入結果", 409)
+    result = history_analysis.explore(data, rows, filters, sort=sort, page=page, page_size=page_size)
+    result.update({"reviews_loaded": reviews_loaded, "data_version": version})
     return jsonify(result)
 
 

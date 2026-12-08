@@ -178,11 +178,32 @@ uv run python -m backend.history_analysis frequency --review review-sign.json
 搜尋及課程歷史始終以六學期資料配對。缺少快照不視為零開課，同名紀錄群也不代表
 已確認是相同課程。頁面不讀寫課表、收藏或篩選的 localStorage。
 
+「探索課程」預設列出全部有名稱的來源紀錄群，支援關鍵字、學期、日間／進修、
+領域、教師、學分、最低開課學期數和母課程配對狀態；不同欄位由同一筆 offering
+同時符合，同欄多選為「或」。關鍵字比對課名、教師或當期開課代碼，代碼不作跨學期
+身分識別。先對完整六學期配對，再篩選及按課名分組；命中摘要與完整歷史摘要分開。
+開課學期數以篩選後不同學期計算，同一學期的多筆開課只算一次。
+
 歷史 GET API 使用既有唯讀分析函式，不會觸發蒐集：
 
 - `/api/history/summary`：六學期 coverage、offering、學制／領域分布及狀態摘要。
 - `/api/history/courses?q=課名`：正規化名稱的包含搜尋，最多回傳 100 個名稱群。
 - `/api/history/course?name=完整課名`：名稱群摘要、配對頻率與各筆開課資料。
+- `/api/history/explore`：空查詢可瀏覽全部名稱群；先完整篩選再排序與分頁。
+
+探索端點接受 `q`、可重複的 `semester`、`division`（`day`／`night`）、
+可重複的 `category`、`category_unmarked=1`、`teacher`、可重複的 `credits`、
+`credits_unknown=1`、可重複的 `parent_status`、`min_semesters`、`sort`、
+`page`、`page_size` 與 `data_version`。排序為 `semesters`（預設）、`offerings`、
+`recent` 或 `name`；預設每頁 20 群、最高 100 群。`results` 分別提供 `matching`
+和 `full_history`；`pagination`、`matching_offering_count`、`coverage` 與
+`facets` 說明結果範圍。facet 數字是在排除該欄自身篩選、保留其餘篩選及最低學期數
+後，每個選項出現在多少個名稱群，不能相加。若選取單一 facet 值會降低符合的學期數，
+實際套用後的結果數可能少於該數字。
+
+首次探索回應包含 `data_version`；後續翻頁帶入該版本，若來源資料或確認檔內容已
+變更會回 `409 history_changed`，應重新載入。未帶版本的查詢仍可使用。詳情 API
+維持完整六學期查詢，且與探索清單是不同請求，兩次請求間快照仍可能改變。
 
 查詢最多 100 字；錯誤回應格式為 `{"error":{"code":"...","message":"..."}}`。
 這些 API 不接受資料庫、快照鍵或 review 路徑作為請求參數。單一請求以六學期的
@@ -200,6 +221,12 @@ NUTC_HISTORY_REVIEWS="review-one.json:review-two.json" uv run python -m backend.
 不符或指紋過期時，歷史 API 會回報錯誤，不會悄悄忽略確認資料。Dashboard 不提供
 人工審核介面。啟動原有網站仍會執行既有即時課程啟動流程：若沒有即時快照，可能
 觸發即時爬取；這與歷史 API 的唯讀行為分開。
+
+可用 Playwright 執行 `tests/browser/history_explore.py` 的桌面／手機驗證；腳本需要
+目前的六學期歷史資料庫及可用的 Playwright Chromium。它使用本機測試服務，不呼叫
+即時課程的啟動爬蟲，並將首頁即時 API 以固定資料替代；截圖預設寫至
+`/tmp/opencode/nutc-history-explore`。其 135 群與 688 筆斷言針對目前快照，快照
+更新後須重新核對預期值。
 
 ## 程式碼結構
 

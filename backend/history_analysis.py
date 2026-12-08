@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import sqlite3
 import sys
@@ -14,15 +15,19 @@ from backend.history_store import DB_PATH
 UNMARKED = "來源未標示領域"
 
 
-def load_reviews(paths):
+def load_reviews(paths, *, with_digest=False):
     reviews = []
+    digest = hashlib.sha256()
     for path in paths:
-        with open(path, encoding="utf-8") as source:
-            value = json.load(source)
+        with open(path, "rb") as source:
+            content = source.read()
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+        value = json.loads(content.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError(f"人工確認檔格式錯誤：{path}")
         reviews.append(value)
-    return reviews
+    return (reviews, digest.hexdigest()) if with_digest else reviews
 
 
 def summary(data, rows):
@@ -121,6 +126,128 @@ def offering_details(rows):
             "parse_status": row["parse_status"], "reviews": row.get("reviews", []),
         })
     return result
+
+
+def explore(data, rows, filters, *, sort="semesters", page=1, page_size=20):
+    """Filter annotated offerings, then group; facets count distinct name groups."""
+    states = ("candidate", "confirmed", "conflict", "unknown")
+
+    def normalized(value):
+        return normalize(value or "").casefold()
+
+    def matches(row, omit=None):
+        clean = row["clean"]
+        if filters["q"] and not any(filters["q"] in normalized(value) for value in (
+            row["normalized_name"], clean.get("teacher"), row["course_id"],
+        )):
+            return False
+        if omit != "semester" and filters["semester"] and row["semester"] not in filters["semester"]:
+            return False
+        if omit != "division" and filters["division"] and clean.get("division") != filters["division"]:
+            return False
+        category = clean.get("category")
+        if omit != "category" and (filters["category"] or filters["category_unmarked"]):
+            if not ((not category and filters["category_unmarked"]) or
+                    (category and normalized(category) in filters["category"])):
+                return False
+        if filters["teacher"] and filters["teacher"] not in normalized(clean.get("teacher")):
+            return False
+        credits = clean.get("credits")
+        if omit != "credits" and (filters["credits"] or filters["credits_unknown"]):
+            if not ((credits is None and filters["credits_unknown"]) or credits in filters["credits"]):
+                return False
+        if omit != "parent_status" and filters["parent_status"] and row["parent_status"] not in filters["parent_status"]:
+            return False
+        return True
+
+    def group(items):
+        result = defaultdict(list)
+        for row in items:
+            if row["normalized_name"]:
+                result[row["normalized_name"]].append(row)
+        return {name: group_rows for name, group_rows in result.items()
+                if len({row["semester"] for row in group_rows}) >= filters["min_semesters"]}
+
+    full_groups = defaultdict(list)
+    for row in rows:
+        if row["normalized_name"]:
+            full_groups[row["normalized_name"]].append(row)
+    matched = group(row for row in rows if matches(row))
+
+    def aggregate(items):
+        stats = summary(data, items)
+        semesters = [s["semester"] for s in stats["semesters"] if s["offerings"]]
+        return {
+            "semesters": semesters, "semester_count": len(semesters),
+            "offering_count": stats["offering_count"],
+            "parent_status_counts": stats["status_counts_offerings"]["parent"],
+        }
+
+    def sort_key(item):
+        name, items = item
+        semesters = {row["semester"] for row in items}
+        tie = (name.casefold(), name)
+        if sort == "offerings":
+            return (-len(items), *tie)
+        if sort == "recent":
+            return (-int(max(semesters)), *tie)
+        if sort == "name":
+            return tie
+        return (-len(semesters), *tie)
+
+    ordered = sorted(matched.items(), key=sort_key)
+    selected = ordered[(page - 1) * page_size:page * page_size]
+    results = [{
+        "name": name, "matching": aggregate(items),
+        "full_history": aggregate(full_groups[name]),
+        "subject_variants": sorted({r["subject_variant"] for r in full_groups[name] if r["subject_variant"]}),
+    } for name, items in selected]
+
+    def facet_counts(dimension, values, value_of):
+        # Apply all other filters and the group-level frequency threshold first;
+        # then count each distinct group that has an offering with this value.
+        base_groups = group(row for row in rows if matches(row, omit=dimension))
+        result = []
+        for kind, value in values:
+            count = sum(any(value_of(row) == (kind, value) for row in items)
+                        for items in base_groups.values())
+            result.append({"kind": kind, "value": value, "group_count": count})
+        return result
+
+    categories = {}
+    for label in sorted({normalize(r["clean"]["category"]) for r in rows if r["clean"].get("category")}):
+        categories.setdefault(label.casefold(), label)
+    credit_values = sorted({r["clean"]["credits"] for r in rows if r["clean"].get("credits") is not None})
+    category_options = [("value", value) for value in categories.values()]
+    if any(not r["clean"].get("category") for r in rows):
+        category_options.append(("unmarked", None))
+    credit_options = [("value", value) for value in credit_values]
+    if any(r["clean"].get("credits") is None for r in rows):
+        credit_options.append(("unknown", None))
+    facets = {
+        "semester": facet_counts("semester", [("value", c["semester"]) for c in data["coverage"]],
+                                 lambda r: ("value", r["semester"])),
+        "division": facet_counts("division", [("value", d) for d in ("day", "night")],
+                                 lambda r: ("value", r["clean"].get("division"))),
+        "category": facet_counts("category", category_options,
+                                 lambda r: ("value", categories[normalize(r["clean"]["category"]).casefold()])
+                                 if r["clean"].get("category")
+                                 else ("unmarked", None)),
+        "credits": facet_counts("credits", credit_options,
+                                lambda r: ("value", r["clean"]["credits"]) if r["clean"].get("credits") is not None
+                                else ("unknown", None)),
+        "parent_status": facet_counts("parent_status", [("value", s) for s in states],
+                                      lambda r: ("value", r["parent_status"])),
+    }
+    total = len(ordered)
+    return {
+        "results": results,
+        "pagination": {"page": page, "page_size": page_size, "total_groups": total,
+                       "total_pages": (total + page_size - 1) // page_size},
+        "matching_offering_count": sum(len(items) for items in matched.values()),
+        "unnamed_offering_count": sum(not r["normalized_name"] for r in rows),
+        "facets": facets, "coverage": data["coverage"],
+    }
 
 
 def prepare_review(rows, name, variant, parent_identity, variant_identity, reviewer, evidence):

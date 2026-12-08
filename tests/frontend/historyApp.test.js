@@ -1,54 +1,78 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-test("Dashboard 切換學期不重新配對，搜尋競態不覆蓋結果且不存取 localStorage", async () => {
+test("探索搜尋競態、切換統計與 localStorage 隔離", async () => {
   class Element {
-    constructor() { this.listeners = {}; this.value = ""; this.innerHTML = ""; this.hidden = false; }
+    constructor() {
+      this.listeners = {}; this.value = ""; this.innerHTML = ""; this.hidden = false;
+      this.classList = { toggle() {} }; this.elements = [];
+    }
     addEventListener(type, fn) { this.listeners[type] = fn; }
+    setAttribute() {}
+    contains() { return true; }
+    querySelectorAll() { return []; }
+    reset() {}
   }
-  const ids = ["history-semester", "history-overview", "history-retry", "history-search-form",
-    "history-query", "history-results", "history-detail-section", "history-detail"];
+  const ids = ["explore-tab", "overview-tab", "explore-panel", "overview-panel",
+    "history-semester", "history-overview", "history-retry", "history-search-form",
+    "history-query", "history-teacher", "history-min-semesters", "history-sort", "history-clear",
+    "history-selected", "history-results", "history-pagination", "history-explore-retry",
+    "history-explore-list", "history-detail-section", "history-detail", "history-back",
+    "semester-facets", "category-facets", "credits-facets", "status-facets"];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
   elements["history-semester"].value = "all";
   const oldDocument = globalThis.document;
   const oldFetch = globalThis.fetch;
+  const oldFormData = globalThis.FormData;
   const oldStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const requests = [];
-  globalThis.document = { getElementById: (id) => elements[id] };
+  globalThis.document = { getElementById: (id) => elements[id], activeElement: null };
+  globalThis.FormData = class {
+    *[Symbol.iterator]() { yield ["q", elements["history-query"].value]; }
+  };
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true, get() { throw new Error("Dashboard 不可存取 localStorage"); },
   });
+  const result = (name) => ({ ok: true, json: async () => ({
+    results: name ? [{ name, matching: {}, full_history: {} }] : [],
+    pagination: { page: 1, total_groups: name ? 1 : 0, total_pages: name ? 1 : 0 },
+    facets: {}, coverage: [], data_version: "version",
+  }) });
   globalThis.fetch = (url) => {
     if (url === "/api/history/summary") return Promise.resolve({
       ok: true, json: async () => ({ semesters: [], scope: "通識", rule_version: "1" }),
     });
+    if (!requests.length) {
+      requests.push({ url });
+      return Promise.resolve(result(""));
+    }
     return new Promise((resolve) => requests.push({ url, resolve }));
   };
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
   try {
     await import("../../frontend/js/history.js");
-    await new Promise((resolve) => setImmediate(resolve));
+    await tick();
     elements["history-semester"].value = "1121";
     elements["history-semester"].listeners.change();
-    assert.equal(requests.length, 0);
+    elements["overview-tab"].listeners.click();
+    elements["explore-tab"].listeners.click();
+    assert.equal(requests.length, 1);
     const form = elements["history-search-form"];
     elements["history-query"].value = "舊";
-    const oldSearch = form.listeners.submit({ preventDefault() {} });
+    form.listeners.submit({ preventDefault() {} });
     elements["history-query"].value = "新";
-    const newSearch = form.listeners.submit({ preventDefault() {} });
-    const result = (name) => ({ ok: true, json: async () => ({ results: [{
-      name, semesters: [], semester_count: 0, offering_count: 0,
-      parent_status_counts: {}, parent_reasons: [], subject_variants: [],
-    }] }) });
-    requests[1].resolve(result("新課程"));
-    await newSearch;
-    requests[0].resolve(result("舊課程"));
-    await oldSearch;
+    form.listeners.submit({ preventDefault() {} });
+    requests[2].resolve(result("新課程"));
+    await tick();
+    requests[1].resolve(result("舊課程"));
+    await tick();
     assert.match(elements["history-results"].innerHTML, /新課程/);
     assert.doesNotMatch(elements["history-results"].innerHTML, /舊課程/);
     assert.ok(elements["history-detail-section"].hidden);
   } finally {
     globalThis.document = oldDocument;
     globalThis.fetch = oldFetch;
+    globalThis.FormData = oldFormData;
     if (oldStorage) Object.defineProperty(globalThis, "localStorage", oldStorage);
     else delete globalThis.localStorage;
   }

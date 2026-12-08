@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { overviewHtml, searchResultsHtml, detailHtml, timeHtml, statusLabel,
-  messageHtml, createLatestRequest } from "../../frontend/js/historyView.js";
+  messageHtml, createLatestRequest, exploreResultsHtml, facetOptionsHtml,
+  activeFiltersHtml, paginationHtml } from "../../frontend/js/historyView.js";
 
 const summary = {
   scope: "六學期通識", rule_version: "1", reviews_loaded: false,
@@ -95,4 +96,34 @@ test("後發搜尋先完成時，舊回應不覆寫結果", async () => {
   assert.equal(visible, "新搜尋");
   latest.invalidate();
   assert.equal(secondCurrent(), false);
+});
+
+test("探索結果區分命中與完整歷史，並跳脫來源值", () => {
+  const html = exploreResultsHtml({ pagination: { total_groups: 1 }, matching_offering_count: 1,
+    results: [{ name: '<img src=x onerror="bad">', subject_variants: ["<子項>"],
+      matching: { semesters: ["1121"], semester_count: 1, offering_count: 1,
+        parent_status_counts: { confirmed: 1 } },
+      full_history: { semester_count: 2, offering_count: 3,
+        parent_status_counts: { confirmed: 1, candidate: 2 } } }] });
+  assert.match(html, /符合條件：1 學期/);
+  assert.match(html, /完整歷史：2 學期、3 筆/);
+  assert.match(html, /candidate 2/);
+  assert.doesNotMatch(html, /<img|<子項>/);
+  assert.match(html, /&lt;img/);
+  assert.match(exploreResultsHtml({ pagination: { total_groups: 0 }, results: [] }), /沒有符合/);
+});
+
+test("動態篩選選項及選擇值安全呈現", () => {
+  const params = new URLSearchParams([["category", '"><svg>'], ["credits_unknown", "1"]]);
+  const options = [{ kind: "value", value: '"><svg>', group_count: 2 },
+    { kind: "unmarked", value: null, group_count: 1 }];
+  const html = facetOptionsHtml(options, "category", params);
+  assert.doesNotMatch(html, /<svg>/);
+  assert.match(html, /&quot;&gt;&lt;svg&gt;/);
+  assert.match(html, /來源未標示領域/);
+  assert.match(html, / checked/);
+  assert.match(activeFiltersHtml(params), /學分未知/);
+  assert.doesNotMatch(activeFiltersHtml(params), /<svg>/);
+  assert.match(paginationHtml({ page: 1, total_pages: 1 }), /上一頁<\/button>.*下一頁<\/button>/);
+  assert.equal((paginationHtml({ page: 1, total_pages: 1 }).match(/ disabled/g) || []).length, 2);
 });

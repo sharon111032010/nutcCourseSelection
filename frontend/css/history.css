@@ -27,6 +27,18 @@
 .history-table th { white-space: nowrap; }
 .history-status { display: inline-block; background: var(--surface-2); border-radius: 5px; padding: 1px 5px; margin: 2px 0; }
 .history-notes li { margin: 5px 0; }
+.history-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.history-tabs .is-active { background: var(--accent); color: var(--accent-ink); }
+.history-filter-details { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.history-filter-details summary { cursor: pointer; font-weight: 600; }
+.history-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; margin: 12px 0; }
+.history-filter-grid fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 6px; }
+.history-filter-grid label { display: block; overflow-wrap: anywhere; }
+.history-filter-grid input[type="search"], .history-filter-grid select, .history-controls select { max-width: 100%; padding: 6px; }
+.history-options { max-height: 220px; overflow-y: auto; }
+.history-controls, .history-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.history-result button { overflow-wrap: anywhere; max-width: 100%; }
+.history-result p { overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 @media (max-width: 600px) {
   .history-layout { padding: 10px; }
