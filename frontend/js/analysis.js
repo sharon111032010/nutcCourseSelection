@@ -1,9 +1,11 @@
 import { fetchCourses, fetchSemesters } from "./api.js";
 import { analyzeCourses } from "./analysisStats.js";
 import { DAY_LABELS, escapeHtml } from "./utils.js";
+import { updateProvenanceNotice } from "./provenanceNotice.js";
 
 const el = {
   state: document.getElementById("analysis-state"),
+  provenanceNotice: document.getElementById("source-provenance-notice"),
   retry: document.getElementById("analysis-retry"),
   content: document.getElementById("analysis-content"),
   semester: document.getElementById("analysis-semester"),
@@ -119,9 +121,11 @@ async function load() {
   el.retry.hidden = true;
   el.state.classList.remove("is-error");
   el.state.textContent = "課程資料載入中…";
+  updateProvenanceNotice(el.provenanceNotice, null);
   try {
     const data = await fetchCourses(semester);
     if (id !== requestId) return;
+    updateProvenanceNotice(el.provenanceNotice, data);
     if (!data || typeof data !== "object") throw new Error("invalid response");
     if (data.status === "loading" || data.status === "empty") {
       el.state.textContent = "課程快取尚未就緒，請稍後重試讀取。";

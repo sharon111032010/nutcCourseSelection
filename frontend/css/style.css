@@ -628,3 +628,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   .results-panel > .table-hint { display: block; }
   .btn-ghost, .btn-primary, .btn-small, .pill, .view-tab { min-height: 36px; }
 }
+.provenance-notice {
+  margin: 0 0 1rem;
+  padding: 0.8rem 1rem;
+  border: 2px solid var(--warn, #a65b00);
+  border-radius: 0.5rem;
+  background: var(--warn-tint, #fff8e8);
+  color: var(--ink, #302719);
+  font-weight: 700;
+}

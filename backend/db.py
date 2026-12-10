@@ -31,6 +31,7 @@ class CourseStore:
             result = self._load_target(conn, semester, pointer["snapshot_id"], verify=True)
             result["publication_version"] = pointer["version"]
             result["published_kind"] = "v4"
+            result["provenance"] = self._provenance(conn, semester, pointer["snapshot_id"])
             return result
         finally:
             conn.close()
@@ -54,7 +55,8 @@ class CourseStore:
             if run is None or not isinstance(run["finished_at"], str) or not run["finished_at"].strip():
                 raise ValueError("published snapshot metadata invalid")
             return {"semester": semester, "publication_version": version, "published_kind": "v4",
-                    "snapshot_id": snapshot_id, "updated_at": run["finished_at"]}
+                    "snapshot_id": snapshot_id, "updated_at": run["finished_at"],
+                    "provenance": self._provenance(conn, semester, snapshot_id)}
         finally:
             conn.close()
 
@@ -64,6 +66,25 @@ class CourseStore:
                 not isinstance(pointer["snapshot_id"], str) or not pointer["snapshot_id"].strip() or
                 not isinstance(pointer["updated_at"], str) or not pointer["updated_at"].strip()):
             raise ValueError("invalid publication pointer")
+
+    @staticmethod
+    def _provenance(conn, semester, snapshot_id):
+        row = conn.execute(
+            "SELECT j.id,j.report FROM cache_snapshots s JOIN cache_jobs j ON j.id=s.job_id "
+            "WHERE s.semester=? AND s.snapshot_id=? AND j.semester=s.semester AND j.status='succeeded'",
+            (semester, snapshot_id)).fetchone()
+        if row is None:
+            raise ValueError("snapshot job missing")
+        try:
+            report = json.loads(row["report"])
+            evidence = report.get("auto_collection", {}) if isinstance(report, dict) else {}
+        except (ValueError, TypeError):
+            evidence = {}
+        passed = isinstance(evidence, dict) and evidence == {
+            "source_identity": "unverified", "source_consistency": "passed"}
+        return {"source_identity": "unverified" if passed else "unknown",
+                "source_consistency": "passed" if passed else "not_checked",
+                "job_id": row["id"], "snapshot_id": snapshot_id}
 
     def _load_target(self, conn, semester, snapshot_id, *, verify=False):
         if not snapshot_id:

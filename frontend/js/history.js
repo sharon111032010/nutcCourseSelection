@@ -2,8 +2,10 @@ import { fetchHistorySummary, fetchHistoryExplore, fetchHistoryCourse } from "./
 import { overviewHtml, exploreResultsHtml, facetOptionsHtml, activeFiltersHtml, paginationHtml,
   detailHtml, messageHtml, createLatestRequest } from "./historyView.js";
 import { escapeHtml } from "./utils.js";
+import { updateProvenanceNotice } from "./provenanceNotice.js";
 
 const el = {
+  provenanceNotice: document.getElementById("source-provenance-notice"),
   exploreTab: document.getElementById("explore-tab"),
   overviewTab: document.getElementById("overview-tab"),
   explorePanel: document.getElementById("explore-panel"),
@@ -53,9 +55,11 @@ async function loadSummary() {
   const current = latestSummary.next();
   el.overview.innerHTML = messageHtml("歷史資料載入中…");
   el.retry.hidden = true;
+  updateProvenanceNotice(el.provenanceNotice, null);
   try {
     const summary = await fetchHistorySummary();
     if (!current()) return;
+    updateProvenanceNotice(el.provenanceNotice, summary);
     state.summary = summary;
     const semesters = Array.isArray(summary?.semesters) ? summary.semesters : [];
     const selected = el.semester.value || "all";
@@ -122,9 +126,11 @@ async function loadExplore(page = 1, preserveVersion = false) {
   el.results.innerHTML = messageHtml("歷史課程載入中…");
   el.pagination.innerHTML = "";
   el.exploreRetry.hidden = true;
+  updateProvenanceNotice(el.provenanceNotice, null);
   try {
     const data = await fetchHistoryExplore(params);
     if (!current()) return;
+    updateProvenanceNotice(el.provenanceNotice, data);
     params.delete("page");
     params.delete("page_size");
     params.delete("data_version");

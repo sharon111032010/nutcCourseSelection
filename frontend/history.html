@@ -23,6 +23,7 @@
     </div>
   </header>
   <main class="history-layout">
+    <p class="provenance-notice" id="source-provenance-notice" role="note">來源身分未獨立驗證；不能確認已檢查全量一致性。資料為快取或歷史資料，非即時資料。</p>
     <nav class="history-tabs" aria-label="歷年分析頁面">
       <button type="button" id="explore-tab" class="view-tab is-active" aria-pressed="true">探索課程</button>
       <button type="button" id="overview-tab" class="view-tab" aria-pressed="false">統計總覽</button>
@@ -100,11 +101,11 @@
       <section class="history-notes" aria-labelledby="notes-title">
       <h2 id="notes-title">資料範圍與限制</h2>
       <ul>
-        <li>僅涵蓋 API 回報的學期與通識查詢資料，不代表全校歷史課程。</li>
+        <li>僅涵蓋 API 回報的已發布學期與來源觀察列，不代表全校全部歷史課程；來源學期身分未獨立驗證。</li>
         <li>candidate 是推定相同，尚未確認；同名不等於相同課程。</li>
         <li>同一學期多組別不增加開課學期數；缺少快照不能視為未開課。</li>
         <li>學生人數是抓取時網站顯示的觀察值，不保證是最終修課人數；不可將不同組別相加當作不重複學生數。</li>
-        <li>來源為可替換的 current 快照；詳細頁的學期驗證為抽樣，並非逐筆驗證。</li>
+        <li>已發布快照可更新，但來源學期身分尚無逐筆獨立認證；同名跨期只能先視為候選。</li>
       </ul>
       </section>
     </section>

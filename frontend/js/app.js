@@ -16,6 +16,7 @@ import { readCourseIds, setCourseSelection, affectsCourseStorage, getFilters, sa
 import { DAY_LABELS, GRADE_LABELS, escapeHtml } from "./utils.js";
 import { courseRowHtml } from "./courseView.js";
 import { courseKey, duplicateCourseKeys, sourceTuple } from "./courseIdentity.js";
+import { updateProvenanceNotice } from "./provenanceNotice.js";
 
 const RESULT_LIMIT = 300;
 let selectedSemester = new URLSearchParams(globalThis.window?.location?.search || "").get("semester") || "";
@@ -65,6 +66,7 @@ const el = {
   identityNotice: document.getElementById("course-identity-notice"),
   storageNotice: document.getElementById("course-storage-notice"),
   filterNotice: document.getElementById("filter-storage-notice"),
+  provenanceNotice: document.getElementById("source-provenance-notice"),
 };
 
 function persistFilters() {
@@ -115,6 +117,7 @@ async function waitForReadyAndLoad(semester = selectedSemester) {
   renderResults();
   renderScheduleAndStats();
   updateStatusChip({ status: "loading" });
+  updateProvenanceNotice(el.provenanceNotice, null);
   let data;
   try {
     data = await fetchCourses(semester);
@@ -123,6 +126,7 @@ async function waitForReadyAndLoad(semester = selectedSemester) {
     throw err;
   }
   if (id !== loadId || semester !== selectedSemester) return;
+  updateProvenanceNotice(el.provenanceNotice, data);
   if ((data.status && data.status !== "ready") || typeof data.semester !== "string" ||
       data.semester !== semester || !Array.isArray(data.courses)) {
     throw new Error("課程回應的學期或內容不正確");

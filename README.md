@@ -31,6 +31,7 @@ uv run --offline --no-sync python -B -m scripts.demo_release NEW_UNIQUE_RUN_ID
 ### 文件索引
 
 - [從零部署與離線還原](docs/deployment-from-zero.md)
+- [從空資料庫逐步收集：範圍、排程與發布邊界](docs/collection-from-empty.md)
 - [系統架構、快照資料模型與出版生命週期](docs/system-architecture.md)
 - [成果與三項分析可重算統計](docs/results.md)
 - [現場 Demo 操作與影片備援](docs/demo-runbook.md)

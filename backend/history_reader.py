@@ -29,7 +29,8 @@ def read_published_history(db_path):
             target = store._load_target(conn, semester, snapshot_id, verify=True)
             coverage.append({"semester": semester, "snapshot_key": snapshot_id,
                              "publication_version": pointer["version"],
-                             "state": "present", "offerings": target["count"]})
+                             "state": "present", "offerings": target["count"],
+                             "provenance": store._provenance(conn, semester, snapshot_id)})
             observations = conn.execute(
                 "SELECT o.observation_id,o.raw_json FROM cache_observations o "
                 "JOIN cache_snapshots s ON s.job_id=o.job_id WHERE s.snapshot_id=? "

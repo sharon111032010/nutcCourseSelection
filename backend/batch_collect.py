@@ -1,6 +1,7 @@
 """Offline planning and conservative, serialized full-course batch collection."""
 import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -134,10 +135,13 @@ class NoRedirectSession(requests.Session):
 class StrictTransport:
     """One budget and monotonic limiter shared by every request in a batch."""
     def __init__(self, max_requests, *, client=None, clock=time.monotonic, sleep=time.sleep,
-                 body_callback=None):
+                 body_callback=None, interval=INTERVAL):
         if type(max_requests) is not int or max_requests < 1:
             raise ValueError("invalid request budget")
+        if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not math.isfinite(interval) or interval < 0:
+            raise ValueError("interval must be non-negative and finite")
         self.max_requests = max_requests
+        self.interval = interval
         self.requests = 0
         self.last_started = None
         self.last_response = None
@@ -162,10 +166,10 @@ class StrictTransport:
             raise BatchError("budget_exhausted", "request budget exhausted")
         session = self._session()
         if self.last_started is not None:
-            remaining = INTERVAL - (self._clock() - self.last_started)
+            remaining = self.interval - (self._clock() - self.last_started)
             while remaining > 0:
                 self._sleep(remaining)
-                remaining = INTERVAL - (self._clock() - self.last_started)
+                remaining = self.interval - (self._clock() - self.last_started)
         self.last_started = self._clock()
         self.requests += 1
         self.last_response = {

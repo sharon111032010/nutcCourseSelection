@@ -166,8 +166,27 @@ def get_history_summary():
         raise HistoryAPIError("invalid_query", "此端點不接受查詢參數", 400)
     data, rows, reviews_loaded = _history_data()
     result = history_analysis.summary(data, rows)
+    for semester in result["semesters"]:
+        semester.setdefault("provenance", {"source_identity": "unknown",
+                                           "source_consistency": "not_checked",
+                                           "job_id": None,
+                                           "snapshot_id": None})
+    result["provenance"] = _history_provenance(data)
     result["reviews_loaded"] = reviews_loaded
     return jsonify(result)
+
+
+def _history_provenance(data):
+    """Never call mixed, missing, or legacy coverage a fully checked history."""
+    coverage = data["coverage"]
+    passed = bool(coverage) and all(
+        item["state"] == "present" and
+        item.get("provenance", {}).get("source_identity") == "unverified" and
+        item.get("provenance", {}).get("source_consistency") == "passed"
+        for item in coverage
+    )
+    return {"source_identity": "unverified" if passed else "unknown",
+            "source_consistency": "passed" if passed else "not_checked"}
 
 
 def _explore_arguments(*, detail=False):
@@ -251,7 +270,8 @@ def explore_history_courses():
     if requested_version and requested_version != version:
         raise HistoryAPIError("history_changed", "歷史資料已更新，請重新載入結果", 409)
     result = history_analysis.explore(data, rows, filters, sort=sort, page=page, page_size=page_size)
-    result.update({"reviews_loaded": reviews_loaded, "data_version": version})
+    result.update({"reviews_loaded": reviews_loaded, "data_version": version,
+                   "provenance": _history_provenance(data)})
     return jsonify(result)
 
 
@@ -281,7 +301,7 @@ def search_history_courses():
             "subject_variants": sorted({row["subject_variant"] for row in items if row["subject_variant"]}),
         })
     return jsonify({"query": query, "results": results, "truncated": len(names) > HISTORY_RESULT_LIMIT,
-                    "reviews_loaded": reviews_loaded})
+                    "reviews_loaded": reviews_loaded, "provenance": _history_provenance(data)})
 
 
 @app.get("/api/history/course")
@@ -316,6 +336,7 @@ def get_history_course():
         "frequency": history_analysis.frequency(selected),
         "offerings": offerings,
         "reviews_loaded": reviews_loaded,
+        "provenance": _history_provenance(data),
     })
 
 
