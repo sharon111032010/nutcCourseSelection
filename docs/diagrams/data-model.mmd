@@ -1,0 +1,49 @@
+erDiagram
+  cache_jobs ||--o{ cache_observations : "job_id"
+  cache_jobs ||--o| cache_snapshots : "job_id"
+  cache_snapshots ||--|{ cache_offerings : "snapshot_id"
+  cache_observations ||--o| cache_offering_observations : "job_id + observation_id"
+  cache_offerings ||--|{ cache_offering_observations : "snapshot_id + offering_id"
+  cache_snapshots ||--o| cache_publications : "semester + snapshot_id"
+  cache_snapshots ||--o{ cache_publication_log : "semester + snapshot_id"
+  cache_jobs {
+    int id PK
+    text semester
+    text status
+    text report
+  }
+  cache_observations {
+    int job_id FK
+    int observation_id PK
+    text raw_json
+    text clean_json
+    text provenance
+  }
+  cache_snapshots {
+    text snapshot_id PK
+    int job_id FK
+    int count
+  }
+  cache_offerings {
+    text snapshot_id FK
+    text offering_id PK
+    text data
+    text reasons
+  }
+  cache_offering_observations {
+    text snapshot_id FK
+    text offering_id FK
+    int job_id FK
+    int observation_id FK
+  }
+  cache_publications {
+    text semester PK
+    text snapshot_id FK
+    int version
+  }
+  cache_publication_log {
+    int id PK
+    text semester
+    int version
+    text actor
+  }

@@ -5,6 +5,7 @@ import re
 import sys
 
 from backend.db import CourseStore
+from backend.collector_lock import CollectorLock
 from backend.services.course_service import CourseCacheService, now
 
 
@@ -30,11 +31,49 @@ def main():
     cmd.add_argument("--actor", required=True)
     cmd.add_argument("--reason", required=True)
     cmd.add_argument("--confirm-worker-stopped", action="store_true", required=True)
+    for name in ("batch-preflight", "batch-execute"):
+        cmd = sub.add_parser(name, help="offline plan" if name == "batch-preflight" else
+                             "authorized collection (source verification pending)")
+        cmd.add_argument("--semesters", nargs="+", required=True)
+        cmd.add_argument("--max-requests", type=int, required=True)
+        if name == "batch-execute":
+            cmd.add_argument("--confirm-school-requests", action="store_true", required=True)
+            cmd.add_argument("--accept-source-identity-limitations", action="store_true",
+                             help="accept unverified independent source identity")
+    cmd = sub.add_parser("batch-schedule", help="serial collection with limited read-timeout continuation")
+    cmd.add_argument("--semesters", nargs="+", required=True)
+    cmd.add_argument("--max-requests-per-semester", type=int, required=True)
+    cmd.add_argument("--max-total-requests", type=int, required=True)
+    cmd.add_argument("--report-dir", required=True)
+    cmd.add_argument("--confirm-school-requests", action="store_true", required=True)
+    cmd.add_argument("--accept-source-identity-limitations", action="store_true", required=True)
     args = parser.parse_args()
+    if args.command in ("batch-preflight", "batch-execute", "batch-schedule"):
+        arguments = [arg.split("=", 1)[0] for arg in sys.argv[1:] if arg.startswith("--")]
+        for option in ("--database", "--semesters", "--max-requests", "--confirm-school-requests",
+                       "--accept-source-identity-limitations", "--max-requests-per-semester",
+                       "--max-total-requests", "--report-dir"):
+            if arguments.count(option) > 1:
+                parser.error(f"duplicate option: {option}")
     if hasattr(args, "semester") and not re.fullmatch(r"[0-9]{2,3}[12]", args.semester):
         parser.error("invalid semester")
-    store = CourseStore(args.database)
     try:
+        if args.command in ("batch-preflight", "batch-execute", "batch-schedule"):
+            from backend.batch_collect import execute, plan, schedule
+            if args.command == "batch-preflight":
+                result = plan(args.semesters, args.max_requests, args.database)
+            elif args.command == "batch-schedule":
+                result = schedule(args.database, args.semesters, args.max_requests_per_semester,
+                                  args.max_total_requests, args.report_dir,
+                                  confirmed=args.confirm_school_requests,
+                                  accept_source_identity_limitations=args.accept_source_identity_limitations)
+            else:
+                result = execute(args.database, args.semesters, args.max_requests,
+                                 confirmed=args.confirm_school_requests,
+                                 accept_source_identity_limitations=args.accept_source_identity_limitations)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 1 if result.get("overall_result") == "failed" else 0
+        store = CourseStore(args.database)
         if args.command == "list":
             result = store.list_snapshots(args.semester)
         elif args.command == "inspect":
@@ -49,17 +88,21 @@ def main():
             store.terminate_job(args.job, args.actor, args.reason, now(), args.confirm_worker_stopped)
             result = {"terminated": args.job}
         else:
-            job = store.start_job(args.semester, now())
-            if job is None:
-                raise ValueError("another update is running")
-            CourseCacheService(store)._run_update(job, args.semester)
-            result = store.get_job(job)
-            if result["status"] != "succeeded":
-                raise ValueError(f"update did not succeed: {result}")
+            with CollectorLock():
+                job = store.start_job(args.semester, now())
+                if job is None:
+                    raise ValueError("another update is running")
+                CourseCacheService(store)._run_update(job, args.semester)
+                result = store.get_job(job)
+                if result["status"] != "succeeded":
+                    raise ValueError(f"update did not succeed: {result}")
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except Exception as exc:
         print(f"administration failed: {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("administration interrupted; inspect running jobs", file=sys.stderr)
+        return 130
     return 0
 
 

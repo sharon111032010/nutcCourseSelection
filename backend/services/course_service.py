@@ -4,6 +4,7 @@ import threading
 from datetime import datetime, timezone
 
 from backend import config
+from backend.collector_lock import CollectorBusy, CollectorLock
 from backend.course_observations import classify, diagnose
 from backend.crawler.cleaner import clean_course
 from backend.crawler.crawler import NutcCrawler
@@ -31,13 +32,28 @@ class CourseCacheService:
         return self._store.list_semesters()
 
     def start_update(self, semester):
-        job_id = self._store.start_job(semester, now())
-        if job_id is None:
+        lock = CollectorLock()
+        try:
+            lock.acquire()
+        except CollectorBusy:
             return None
         try:
-            threading.Thread(target=self._run_update, args=(job_id, semester), daemon=True).start()
-        except Exception as exc:
-            self._store.finish_job(job_id, [], {}, now(), error=str(exc))
+            job_id = self._store.start_job(semester, now())
+            if job_id is None:
+                lock.release()
+                return None
+            def run_locked():
+                try:
+                    self._run_update(job_id, semester)
+                finally:
+                    lock.release()
+            try:
+                threading.Thread(target=run_locked, daemon=True).start()
+            except Exception as exc:
+                self._store.finish_job(job_id, [], {}, now(), error=str(exc))
+                raise
+        except BaseException:
+            lock.release()
             raise
         return job_id
 
@@ -63,7 +79,7 @@ class CourseCacheService:
                 crawler = self._crawler_factory(sem=semester, division=division)
                 try:
                     rows = crawler.crawl_observations()
-                except Exception:
+                except (Exception, KeyboardInterrupt):
                     append_rows(getattr(crawler, "observations", []), division)
                     raise
                 if not rows:
@@ -72,16 +88,18 @@ class CourseCacheService:
             report = diagnose(observations)
             report["classification"] = classify(observations)
             self._store.finish_job(job_id, observations, report, now())
-        except Exception as exc:
+        except (Exception, KeyboardInterrupt) as exc:
             logger.exception("更新 %s 失敗", semester)
             try:
                 if observations and not report:
                     report = diagnose(observations)
                     report["classification"] = classify(observations, complete=False)
-                self._store.finish_job(job_id, observations, report, now(), error=str(exc))
+                self._store.finish_job(job_id, observations, report, now(), error=str(exc) or type(exc).__name__)
             except Exception:
                 # A failed write must never turn the job into a success.
                 logger.exception("無法記錄更新失敗；工作需要人工檢查")
+            if isinstance(exc, KeyboardInterrupt):
+                raise
 
     def startup(self):
         """No network access and no schema changes at process startup."""

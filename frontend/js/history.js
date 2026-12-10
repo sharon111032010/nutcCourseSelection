@@ -1,6 +1,7 @@
 import { fetchHistorySummary, fetchHistoryExplore, fetchHistoryCourse } from "./api.js";
 import { overviewHtml, exploreResultsHtml, facetOptionsHtml, activeFiltersHtml, paginationHtml,
   detailHtml, messageHtml, createLatestRequest } from "./historyView.js";
+import { escapeHtml } from "./utils.js";
 
 const el = {
   exploreTab: document.getElementById("explore-tab"),
@@ -56,6 +57,16 @@ async function loadSummary() {
     const summary = await fetchHistorySummary();
     if (!current()) return;
     state.summary = summary;
+    const semesters = Array.isArray(summary?.semesters) ? summary.semesters : [];
+    const selected = el.semester.value || "all";
+    const allLabel = `全部學期（${semesters.length}）`;
+    el.semester.innerHTML = `<option value="all">${escapeHtml(allLabel)}</option>` +
+      semesters.map(({ semester }) => {
+        const match = typeof semester === "string" && semester.match(/^(\d{2,3})([12])$/);
+        const label = match ? `${match[1]} 學年度${match[2] === "1" ? "上" : "下"}學期` : semester;
+        return `<option value="${escapeHtml(semester)}">${escapeHtml(label)}</option>`;
+      }).join("");
+    el.semester.value = semesters.some((item) => item.semester === selected) ? selected : "all";
     el.overview.innerHTML = overviewHtml(summary, el.semester.value);
   } catch (err) {
     if (!current()) return;

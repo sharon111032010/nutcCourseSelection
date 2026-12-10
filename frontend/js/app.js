@@ -92,8 +92,10 @@ function reloadCourseStorage() {
 function updateStatusChip(status) {
   el.statusChip.classList.remove("is-ready", "is-error");
   if (status.status === "ready") {
-    const time = status.updated_at ? new Date(status.updated_at).toLocaleTimeString("zh-TW") : "";
-    el.statusChip.textContent = `已載入 ${status.count.toLocaleString()} 來源資料列 · ${time}`;
+    const updated = typeof status.updated_at === "string" ? new Date(status.updated_at) : null;
+    const time = updated && !Number.isNaN(updated.getTime()) ? updated.toLocaleTimeString("zh-TW") : "";
+    el.statusChip.textContent = `已載入 ${status.count.toLocaleString()} 來源資料列 · ` +
+      (time ? `裝置時區 ${time}` : "更新時間未知");
     el.statusChip.classList.add("is-ready");
   } else if (status.status === "error") {
     el.statusChip.textContent = status.error || "資料載入失敗";

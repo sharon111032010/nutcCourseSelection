@@ -1,0 +1,10 @@
+flowchart LR
+  B["瀏覽器：首頁／歷年／分析"] -->|同源 HTTP GET| F["Flask backend.app"]
+  B <-->|學期與快照隔離的課表／收藏、篩選| L[("瀏覽器 localStorage")]
+  F -->|指定學期課程／publication| S["CourseCacheService"]
+  S -->|唯讀| P[("展示 SQLite\nsnapshot-v4 + publications")]
+  F -->|歷年探索／詳情| H["history_reader + history_matching + history_analysis"]
+  H -->|唯讀| P
+  A["可信管理者：離線準備 CLI"] -->|來源唯讀檢查／複製／驗證／僅副本發布| P
+  R[("三份成功來源 SQLite\n31 學期")] -->|唯讀| A
+  C["獨立收集器（Demo 不啟動）"] -.->|"有授權才另行收集 staged"| R

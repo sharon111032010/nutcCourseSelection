@@ -97,9 +97,10 @@ export function searchResultsHtml(data) {
 export function exploreResultsHtml(data) {
   const rows = Array.isArray(data?.results) ? data.results : [];
   const total = count(data?.pagination?.total_groups);
-  const missing = (Array.isArray(data?.coverage) ? data.coverage : []).filter((c) => c.state === "missing");
+  const coverage = Array.isArray(data?.coverage) ? data.coverage : [];
+  const missing = coverage.filter((c) => c.state === "missing");
   const intro = `<p>符合 ${total} 個名稱群、${count(data?.matching_offering_count)} 筆 offering。` +
-    `同名群不等於已確認相同課程；詳情顯示完整六學期。</p>` +
+    `同名群不等於已確認相同課程；詳情顯示完整 API 範圍（${coverage.length} 學期）。</p>` +
     `<p>${data?.reviews_loaded ? "已載入人工確認資料" : "未載入人工確認資料"}</p>` +
     (missing.length ? `<p class="history-warning">缺少快照：${missing.map((c) => text(c.semester)).join("、")}；未視為零開課。</p>` : "") +
     (count(data?.unnamed_offering_count) ? `<p class="history-warning">有 ${count(data.unnamed_offering_count)} 筆來源未標示課名，無法列入名稱群。</p>` : "");
@@ -197,7 +198,7 @@ export function detailHtml(data) {
       `<td>${statusHtml(r.parent_status, r.parent_reasons)}</td><td>${statusHtml(r.variant_status, r.variant_reasons)}</td></tr>`;
   }).join("");
   return `<h3>${text(data?.name)}</h3>` +
-    `<p>同名來源紀錄群，並非已確認為同一門課。出現於 ${seen.length} 學期；六學期中 ${present.length} 學期有資料。</p>` +
+    `<p>同名來源紀錄群，並非已確認為同一門課。出現於 ${seen.length} 學期；API 回報的 ${semesters.length} 學期中 ${present.length} 學期有資料。</p>` +
     `<p>快照覆蓋：${coverage || "—"}</p>` +
     `<p>${data?.reviews_loaded ? "已載入人工確認資料" : "未載入人工確認資料"}。學生人數為觀察值，不應跨組別加總為不重複學生數。</p>` +
     (rows.length ? `<p class="table-hint">← 左右滑動查看完整開課紀錄 →</p>` +

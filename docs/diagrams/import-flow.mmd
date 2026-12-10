@@ -1,0 +1,4 @@
+flowchart LR
+  A["既有三份來源庫\n唯讀開啟"] --> B["成功快照\ninspect 與來源校驗"]
+  B --> C["新展示庫\n映射來源 job.id"]
+  C --> D["保留 observation／offering\n原文與 provenance"]

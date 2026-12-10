@@ -15,13 +15,15 @@ def normalize(value):
 def fingerprint(row):
     data = {key: row[key] for key in
             ("semester", "snapshot_key", "course_id", "clean", "raw", "classes")}
+    if "offering_id" in row:
+        data["offering_id"] = row["offering_id"]
     encoded = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def locator(row):
     # This locates a row within its own snapshot, never a cross-term identity.
-    return (row["semester"], row["snapshot_key"], row["course_id"])
+    return (row["semester"], row["snapshot_key"], row.get("offering_id", row["course_id"]))
 
 
 def _classify(items):
@@ -52,23 +54,26 @@ def match(rows, reviews=()):
             parent_groups[name].append(row)
             if variant:
                 variant_groups[(name, variant)].append(row)
+    parent_results = {key: _classify(items) for key, items in parent_groups.items()}
+    variant_results = {key: _classify(items) for key, items in variant_groups.items()}
     annotated = []
     for row in rows:
         clean = row["clean"]
         name, variant = normalize(clean.get("course_name")), normalize(clean.get("pe_activity"))
-        parent_status, parent_reasons = _classify(parent_groups[name]) if name else ("unknown", ["課名未知"])
+        parent_status, parent_reasons = parent_results[name] if name else ("unknown", ["課名未知"])
         variant_status, variant_reasons = (
-            _classify(variant_groups[(name, variant)]) if name and variant
+            variant_results[(name, variant)] if name and variant
             else ("unknown", ["來源未標示可辨識子項"])
         )
         if variant and parent_status == "conflict":
             variant_status, variant_reasons = "conflict", ["母課程候選存在領域或學分衝突"]
         annotated.append({
-            **row, "normalized_name": name, "subject_variant": variant or None,
+            **{k: v for k, v in row.items() if k != "_source_fingerprint"},
+            "normalized_name": name, "subject_variant": variant or None,
             "parent_status": parent_status, "parent_reasons": parent_reasons,
             "variant_status": variant_status, "variant_reasons": variant_reasons,
             "parent_identity": None, "variant_identity": None,
-            "fingerprint": fingerprint(row),
+            "fingerprint": row["_source_fingerprint"] if "_source_fingerprint" in row else fingerprint(row),
         })
     apply_reviews(annotated, reviews)
     return annotated
@@ -90,9 +95,11 @@ def apply_reviews(rows, reviews):
         if not isinstance(entries, list) or not entries:
             raise ValueError("人工確認沒有開課紀錄")
         for item in entries:
-            key = (item.get("semester"), item.get("snapshot_key"), item.get("course_id"))
+            key = (item.get("semester"), item.get("snapshot_key"),
+                   item.get("offering_id", item.get("course_id")))
             row = by_locator.get(key)
-            if row is None or item.get("fingerprint") != row["fingerprint"]:
+            if (row is None or item.get("course_id") != row["course_id"] or
+                    item.get("fingerprint") != row["fingerprint"]):
                 raise ValueError(f"人工確認已過期或開課不存在：{key}")
             if row["parent_status"] == "conflict":
                 raise ValueError(f"衝突候選不能直接確認：{key}")

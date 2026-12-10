@@ -113,6 +113,7 @@ test("實際介面按學期與學制隔離課表收藏，切回保留且碰撞�
   try {
     await import("../../frontend/js/app.js");
     await new Promise((resolve) => setImmediate(resolve));
+    assert.match(elements["status-chip"].textContent, /更新時間未知/);
     const day = courseKey({ ...data["1121"][0], semester: "1121" });
     const night = courseKey({ ...data["1121"][1], semester: "1121" });
     await click("toggle-schedule", day, true);

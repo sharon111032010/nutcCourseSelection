@@ -70,7 +70,7 @@ def summary(data, rows):
                     x["level"] == level and x["status"] == "confirmed" for x in frequencies),
             } for level in ("parent", "variant")
         },
-        "scope": "所選學期通識查詢資料；數值不是全校或不重複學生統計",
+        "scope": data.get("scope", "所選學期通識查詢資料；數值不是全校或不重複學生統計"),
         "rule_version": RULE_VERSION,
     }
 
@@ -111,6 +111,9 @@ def offering_details(rows):
         result.append({
             "semester": row["semester"], "snapshot_key": row["snapshot_key"],
             "course_id": row["course_id"], "course_name": clean.get("course_name"),
+            **({"offering_id": row["offering_id"],
+                "identity_ambiguous": row["identity_ambiguous"],
+                "identity_reasons": row["identity_reasons"]} if "offering_id" in row else {}),
             "subject_variant": row["subject_variant"], "category": clean.get("category") or UNMARKED,
             "credits": clean.get("credits"), "division": clean.get("division"),
             "classes": row["classes"], "group": clean.get("group"),
@@ -273,7 +276,8 @@ def prepare_review(rows, name, variant, parent_identity, variant_identity, revie
         "parent_identity": parent_identity.strip(),
         "variant_identity": variant_identity.strip() if variant_identity else None,
         "entries": [{"semester": r["semester"], "snapshot_key": r["snapshot_key"],
-                     "course_id": r["course_id"], "fingerprint": r["fingerprint"]}
+                     "course_id": r["course_id"], "fingerprint": r["fingerprint"],
+                     **({"offering_id": r["offering_id"]} if "offering_id" in r else {})}
                     for r in selected],
     }
 

@@ -135,6 +135,7 @@ test("後發搜尋先完成時，舊回應不覆寫結果", async () => {
 
 test("探索結果區分命中與完整歷史，並跳脫來源值", () => {
   const html = exploreResultsHtml({ pagination: { total_groups: 1 }, matching_offering_count: 1,
+    coverage: summary.semesters,
     results: [{ name: '<img src=x onerror="bad">', subject_variants: ["<子項>"],
       matching: { semesters: ["1121"], semester_count: 1, offering_count: 1,
         parent_status_counts: { confirmed: 1 } },
@@ -142,10 +143,15 @@ test("探索結果區分命中與完整歷史，並跳脫來源值", () => {
         parent_status_counts: { confirmed: 1, candidate: 2 } } }] });
   assert.match(html, /符合條件：1 學期/);
   assert.match(html, /完整歷史：2 學期、3 筆/);
+  assert.match(html, /完整 API 範圍（6 學期）/);
   assert.match(html, /candidate 2/);
   assert.doesNotMatch(html, /<img|<子項>/);
   assert.match(html, /&lt;img/);
   assert.match(exploreResultsHtml({ pagination: { total_groups: 0 }, results: [] }), /沒有符合/);
+  assert.match(exploreResultsHtml({ coverage: [{ semester: "1151" }], pagination: { total_groups: 0 }, results: [] }),
+    /完整 API 範圍（1 學期）/);
+  assert.match(detailHtml({ summary: { semesters: [{ semester: "1151", state: "present" }] }, offerings: [] }),
+    /API 回報的 1 學期中 1 學期有資料/);
 });
 
 test("動態篩選選項及選擇值安全呈現", () => {

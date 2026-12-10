@@ -1,0 +1,4 @@
+flowchart LR
+  A["新庫 integrity 與 FK\n31 期逐快照驗證"] --> B["展示副本\n明確 publication"]
+  B --> C["manifest\nhash／學期／來源映射"]
+  C --> D["唯讀 Flask API\n首頁／歷年／分析"]

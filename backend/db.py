@@ -164,6 +164,33 @@ class CourseStore:
         finally:
             conn.close()
 
+    def verified_snapshots(self, semester):
+        """Verify every candidate and its publication within one read transaction."""
+        conn = self._connect_readonly()
+        try:
+            conn.execute("BEGIN")
+            missing = conn.execute(
+                "SELECT j.id FROM cache_jobs j LEFT JOIN cache_snapshots s ON s.job_id=j.id AND s.semester=j.semester "
+                "WHERE j.semester=? AND j.status='succeeded' AND s.snapshot_id IS NULL",
+                (semester,)).fetchone()
+            if missing:
+                raise ValueError("succeeded job has no snapshot")
+            rows = conn.execute(
+                "SELECT snapshot_id,job_id FROM cache_snapshots WHERE semester=? ORDER BY job_id",
+                (semester,)).fetchall()
+            result = []
+            for row in rows:
+                target = self._load_target(conn, semester, row["snapshot_id"], verify=True)
+                result.append({**target, "job_id": row["job_id"]})
+            pointer = conn.execute("SELECT * FROM cache_publications WHERE semester=?", (semester,)).fetchone()
+            if pointer:
+                self._validate_pointer(pointer)
+                if pointer["snapshot_id"] not in {item["snapshot_id"] for item in result}:
+                    raise ValueError("publication points to an invalid snapshot")
+            return result
+        finally:
+            conn.close()
+
     def publish(self, semester, snapshot_id, expected_version, actor, reason, timestamp):
         if not all(isinstance(x, str) and x.strip() for x in (actor, reason, timestamp)):
             raise ValueError("actor, reason and time are required")
@@ -268,6 +295,16 @@ class CourseStore:
         try:
             row = conn.execute("SELECT * FROM cache_jobs WHERE id=?", (job_id,)).fetchone()
             return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def job_observation_statistics(self, job_id):
+        conn = self._connect_readonly()
+        try:
+            rows = conn.execute("SELECT clean_json FROM cache_observations WHERE job_id=?",
+                                (job_id,)).fetchall()
+            return {"observations": len(rows), "parse_errors": sum(
+                bool(json.loads(row["clean_json"]).get("parsed", {}).get("parse_error")) for row in rows)}
         finally:
             conn.close()
 

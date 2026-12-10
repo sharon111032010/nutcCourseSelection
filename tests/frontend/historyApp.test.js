@@ -42,7 +42,10 @@ test("探索搜尋競態、切換統計與 localStorage 隔離", async () => {
   }) });
   globalThis.fetch = (url) => {
     if (url === "/api/history/summary") return Promise.resolve({
-      ok: true, json: async () => ({ semesters: [], scope: "通識", rule_version: "1" }),
+      ok: true, json: async () => ({ semesters: [
+        { semester: "1201", state: "present", offerings: 1 },
+        { semester: "1202", state: "missing", offerings: null },
+      ], scope: "通識", rule_version: "1" }),
     });
     if (!requests.length) {
       requests.push({ url });
@@ -54,6 +57,10 @@ test("探索搜尋競態、切換統計與 localStorage 隔離", async () => {
   try {
     await import("../../frontend/js/history.js");
     await tick();
+    assert.match(elements["history-semester"].innerHTML, /全部學期（2）/);
+    assert.match(elements["history-semester"].innerHTML, /120 學年度上學期/);
+    assert.match(elements["history-semester"].innerHTML, /120 學年度下學期/);
+    assert.doesNotMatch(elements["history-semester"].innerHTML, /1121|1142/);
     elements["history-semester"].value = "1121";
     elements["history-semester"].listeners.change();
     elements["overview-tab"].listeners.click();
